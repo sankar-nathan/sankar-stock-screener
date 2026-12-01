@@ -1,0 +1,213 @@
+@if (st(); as s) {
+<div class="page">
+  <header class="title">
+    <div>
+      <h1>Find good stocks</h1>
+      <p class="muted">Every stock passes 4 gates, one after another. Start with a ready-made screen, then adjust any rule.</p>
+    </div>
+    <div class="acts">
+      <button class="btn small" (click)="share()">{{ copied() ? 'Link copied ✓' : 'Copy share link' }}</button>
+      <button class="btn small" (click)="exportCsv()">Download CSV</button>
+      <button class="btn small ghost" (click)="reset()">Reset</button>
+    </div>
+  </header>
+
+  <div class="presets" role="group" aria-label="Ready-made screens">
+    @for (p of presets; track p.id) {
+      <button class="chip" [class.on]="activePreset() === p.id" (click)="applyPreset(p.id)" [title]="p.hint">{{ p.name }}</button>
+    }
+  </div>
+
+  <div class="layout">
+    <!-- ======================= RULES PANEL ======================= -->
+    <aside class="panel card" aria-label="Screening rules">
+      <div class="filters">
+        <label class="field">Search inside results
+          <input class="input" type="search" placeholder="Name or symbol" [value]="s.search" (input)="patch({ search: $any($event.target).value })">
+        </label>
+        <div class="field"><span>Company size · <app-term k="cap_size">what's this?</app-term></span>
+          <div class="chips">
+            @for (z of sizes; track z) { <button class="chip" [class.on]="s.sizes.includes(z)" (click)="toggleIn('sizes', z)">{{ z }}</button> }
+          </div>
+        </div>
+        <div class="field">
+          <button class="sec-toggle" (click)="showSectors.set(!showSectors())" [attr.aria-expanded]="showSectors()">
+            Sectors: {{ s.sectors.length ? s.sectors.join(', ') : 'all' }} <span aria-hidden="true">{{ showSectors() ? '▲' : '▼' }}</span>
+          </button>
+          @if (showSectors()) {
+            <div class="chips">
+              @for (n of data.sectorNames(); track n) { <button class="chip" [class.on]="s.sectors.includes(n)" (click)="toggleIn('sectors', n)">{{ n }}</button> }
+            </div>
+          }
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Screening gate">
+        @for (t of stages; track t.n) {
+          <button role="tab" [attr.aria-selected]="tab() === t.n" [class.on]="tab() === t.n" (click)="tab.set(t.n)">
+            <span class="mono">{{ t.n }}</span>{{ t.label }}
+          </button>
+        }
+      </div>
+
+      @switch (tab()) {
+        @case (1) {
+          <div class="stage">
+            <h2>Gate 1 · Is it a good company?</h2>
+            <p class="small muted">The same basic health checks for every company. Banks and lenders automatically get their own list.</p>
+            <div class="strict" role="radiogroup" aria-label="How strict">
+              @for (o of strictOpts; track o.v) {
+                <button role="radio" [attr.aria-checked]="s.s1Strict === o.v" class="chip" [class.on]="s.s1Strict === o.v" (click)="patch({ s1Strict: o.v })">{{ o.label }} <span class="small">· {{ o.hint }}</span></button>
+              }
+            </div>
+            <h3 class="sub">For most companies</h3>
+            @for (c of data.rules()!.universal.default; track c.id) {
+              <ng-container *ngTemplateOutlet="rule; context: { c: c, stage: 1, off: s.s1Off }" />
+            }
+            <details class="lend">
+              <summary class="sub">For banks, NBFCs & insurers ({{ data.rules()!.universal.financial.length }} checks)</summary>
+              @for (c of data.rules()!.universal.financial; track c.id) {
+                <ng-container *ngTemplateOutlet="rule; context: { c: c, stage: 1, off: s.s1Off }" />
+              }
+            </details>
+          </div>
+        }
+        @case (2) {
+          <div class="stage">
+            <h2>Gate 2 · Sector-specific checks</h2>
+            <p class="small muted">Each stock is tested on what matters in its own industry: a bank on its returns on assets, an IT firm on its margins.</p>
+            <label class="switch"><input type="checkbox" [checked]="s.s2On" (change)="patch({ s2On: $any($event.target).checked })"> Apply sector checks</label>
+            <div class="strict">
+              @for (o of strictOpts; track o.v) {
+                <button class="chip" [class.on]="s.s2Strict === o.v" (click)="patch({ s2Strict: o.v })">{{ o.label }}</button>
+              }
+            </div>
+            <label class="field">Show the rules for
+              <select class="input" [value]="sectorView()" (change)="sectorView.set($any($event.target).value)">
+                @for (n of data.sectorNames(); track n) { <option [value]="n">{{ n }}</option> }
+              </select>
+            </label>
+            @if (sectorRules(); as sr) {
+              @for (c of sr.checks; track c.id) {
+                <ng-container *ngTemplateOutlet="rule; context: { c: c, stage: 2, off: s.s2Off }" />
+              }
+              @if (sr.not_in_data?.length) {
+                <div class="notice small">
+                  <b>Also check yourself in the annual report</b> (free data doesn't include these):
+                  <ul>@for (x of sr.not_in_data; track x) { <li>{{ x }}</li> }</ul>
+                </div>
+              }
+            } @else { <p class="small muted">No extra checks for this sector. Only Gate 1 applies.</p> }
+          </div>
+        }
+        @case (3) {
+          <div class="stage">
+            <h2>Gate 3 · Remove warning signs</h2>
+            <p class="small muted">Ticked items remove a stock completely, however cheap it looks. Cautions are unticked by default.</p>
+            @for (fl of flagList(); track fl.id) {
+              <label class="flag">
+                <input type="checkbox" [checked]="s.s3Flags.includes(fl.id)" (change)="toggleIn('s3Flags', fl.id)">
+                <span>{{ fl.text }}</span>
+                <span class="badge" [class.tone-bad]="fl.severity === 'flag'" [class.tone-warn]="fl.severity !== 'flag'">{{ fl.severity === 'flag' ? 'red flag' : 'caution' }}</span>
+              </label>
+            }
+            <label class="field">Minimum quality score: <b class="mono">{{ s.s3MinScore }}</b>
+              <input type="range" min="0" max="90" step="5" [value]="s.s3MinScore" (input)="patch({ s3MinScore: +$any($event.target).value })">
+            </label>
+          </div>
+        }
+        @case (4) {
+          <div class="stage">
+            <h2>Gate 4 · Is the price right today?</h2>
+            <p class="small muted">We compare today's price with an estimated <app-term k="fair_value">fair value</app-term>. Pick which price zones you are willing to buy in.</p>
+            <div class="zones">
+              @for (z of zoneOrder; track z) {
+                <button class="zone" [class.on]="s.zones.includes(z)" (click)="toggleIn('zones', z)" [attr.aria-pressed]="s.zones.includes(z)">
+                  <span class="badge tone-{{ Z[z].tone }}">{{ Z[z].label }}</span><span class="small muted">{{ Z[z].short }}</span>
+                </button>
+              }
+            </div>
+            <label class="switch"><input type="checkbox" [checked]="s.s4Trend" (change)="patch({ s4Trend: $any($event.target).checked })">
+              Skip stocks in a downtrend (price well below its <app-term k="dma200">200-day average</app-term>)</label>
+          </div>
+        }
+      }
+    </aside>
+
+    <!-- ======================= RESULTS ======================= -->
+    @if (funnel(); as fn) {
+    <section class="results">
+      <div class="funnel" role="tablist" aria-label="Results after each gate">
+        <div class="fcard base"><span class="small muted">Starting list</span><b class="mono">{{ fn.base.length }}</b></div>
+        @for (st of stages; track st.n) {
+          <button class="fcard" role="tab" [attr.aria-selected]="view() === st.n" [class.on]="view() === st.n" (click)="view.set($any(st.n)); page.set(0)">
+            <span class="small muted">After gate {{ st.n }} · {{ st.label }}</span>
+            <b class="mono">{{ [fn.s1, fn.s2, fn.s3, fn.s4][st.n - 1].length }}</b>
+          </button>
+        }
+      </div>
+
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr>
+            <th><button (click)="setSort('symbol')">Stock{{ arrow('symbol') }}</button></th>
+            <th>Sector</th>
+            <th><button (click)="setSort('price')">Price{{ arrow('price') }}</button></th>
+            <th><app-term k="verdict">Company quality</app-term></th>
+            <th><app-term k="zone">Price today</app-term></th>
+            <th><button (click)="setSort('mos')">Upside to fair value{{ arrow('mos') }}</button></th>
+            <th><button (click)="setSort('score')"><app-term k="score">Score</app-term>{{ arrow('score') }}</button></th>
+            <th><app-term k="exit">If you own it</app-term></th>
+            <th><button (click)="setSort('ret_1y')">1-yr return{{ arrow('ret_1y') }}</button></th>
+            <th><button (click)="setSort('pe')"><app-term k="pe">P/E</app-term>{{ arrow('pe') }}</button></th>
+            <th><button (click)="setSort('mcap_cr')"><app-term k="mcap">Market cap</app-term>{{ arrow('mcap_cr') }}</button></th>
+          </tr></thead>
+          <tbody>
+            @for (r of pageRows(); track r.symbol) {
+              <tr>
+                <td><a [routerLink]="['/stock', r.symbol]" class="sym">{{ r.symbol }}</a><div class="small muted nm">{{ r.name }}</div></td>
+                <td><span class="small">{{ r.sector }}</span><div class="small muted">{{ r.cap_size }} cap</div></td>
+                <td class="mono">{{ f.inr(r.price) }}<div class="small" [class]="f.cls(r.chg_1d)">{{ f.pct(r.chg_1d, 1, true) }}</div></td>
+                <td><span class="badge tone-{{ V[r.verdict].tone }}">{{ V[r.verdict].label }}</span><div class="small muted">{{ r.passed }}/{{ r.total }} checks</div></td>
+                <td><span class="badge tone-{{ Z[r.zone].tone }}">{{ Z[r.zone].label }}</span></td>
+                <td class="mono" [class]="f.cls(r.mos)">{{ f.pct(r.mos, 0, true) }}</td>
+                <td><span class="mono scorev">{{ f.num(r.score, 0) }}</span></td>
+                <td><span class="badge tone-{{ E[r.exit].tone }}">{{ E[r.exit].label }}</span></td>
+                <td class="mono" [class]="f.cls(r.ret_1y)">{{ f.pct(r.ret_1y, 0, true) }}</td>
+                <td class="mono">{{ f.num(r.pe, 1) }}</td>
+                <td class="mono">{{ f.cr(r.mcap_cr) }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="11" class="empty">No stock passes all your gates. Try “Relaxed” in Gate 1, or allow the “Fair price” zone in Gate 4.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (pages() > 1) {
+        <div class="pager">
+          <button class="btn small" [disabled]="page() === 0" (click)="page.set(page() - 1)">← Previous</button>
+          <span class="small muted">Page {{ page() + 1 }} of {{ pages() }} · {{ rows().length }} stocks</span>
+          <button class="btn small" [disabled]="page() >= pages() - 1" (click)="page.set(page() + 1)">Next →</button>
+        </div>
+      }
+      <p class="small muted">Score = rank (0–100) against companies in the same sector. Click a stock for its full buy & sell plan.</p>
+    </section>
+    }
+  </div>
+</div>
+
+<ng-template #rule let-c="c" let-stage="stage" let-off="off">
+  <div class="rule" [class.off]="off.includes(c.id)">
+    <div class="rtop">
+      <label class="q"><input type="checkbox" [checked]="!off.includes(c.id)" (change)="toggleIn(stage === 1 ? 's1Off' : 's2Off', c.id)"> {{ c.question }}</label>
+      <span class="small muted">{{ passRates()[c.id] }}</span>
+    </div>
+    <div class="rbot">
+      <span class="small muted">{{ c.op === 'gte' ? 'At least' : 'At most' }}</span>
+      <input class="num mono" type="number" [value]="value(stage, c)" step="0.1" [attr.aria-label]="c.question + ' threshold'" (change)="setValue(stage, c.id, $any($event.target).value)">
+      <span class="small muted">{{ c.unit }}</span>
+    </div>
+    <details class="why small"><summary>Why this matters</summary>{{ c.why }}</details>
+  </div>
+</ng-template>
+}

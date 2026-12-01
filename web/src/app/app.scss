@@ -1,0 +1,24 @@
+.skip { position: absolute; left: -999px; top: 0; background: var(--accent); color: var(--accent-ink); padding: 8px 12px; z-index: 100; }
+.skip:focus { left: 8px; }
+.top { position: sticky; top: 0; z-index: 40; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px;
+  padding: 12px 28px; background: #0e1528ee; backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text); font: 700 20px var(--head); letter-spacing: .3px; }
+nav { display: flex; flex-wrap: wrap; gap: 4px; }
+nav a { padding: 8px 14px; border-radius: 8px; color: var(--muted); }
+nav a:hover { color: var(--text); }
+nav a.on { background: #1b2642; color: var(--text); }
+.search { position: relative; flex: 1 1 280px; max-width: 520px; }
+.box { display: flex; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; height: 42px; }
+.box:focus-within { border-color: var(--accent); }
+.box input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: var(--text); }
+.dd { position: absolute; left: 0; right: 0; top: calc(100% + 6px); list-style: none; margin: 0; padding: 6px; background: #17213a;
+  border: 1px solid var(--line-2); border-radius: 12px; box-shadow: 0 16px 40px #000a; z-index: 60; }
+.dd li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
+.dd li.act, .dd li:hover { background: #22305a; }
+.status { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--up); }
+.dot.demo { background: var(--accent); }
+.banner { margin: 12px 28px 0; }
+.foot { max-width: 1376px; margin: 0 auto; padding: 24px 28px 40px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 760px) { .top { padding: 10px 14px; } .status { display: none; } .banner { margin: 10px 14px 0; } }
+@media (max-width: 760px) { .top { position: static; } }

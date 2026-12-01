@@ -1,0 +1,18 @@
+.title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.big { font-size: 22px; }
+.list { display: flex; flex-direction: column; gap: 12px; }
+.hold { display: flex; flex-direction: column; gap: 12px; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.who { display: flex; flex-direction: column; flex: 1 1 200px; }
+.sym { font: 600 17px var(--head); color: var(--text); }
+.sym:hover { color: var(--accent); }
+.nums { display: flex; flex-wrap: wrap; gap: 22px; }
+.nums > div { display: flex; flex-direction: column; }
+.sig { display: flex; gap: 12px; align-items: flex-start; border-radius: 12px; padding: 12px 14px; }
+.sig.tone-good { background: #12301f; } .sig.tone-warn { background: #2a2512; } .sig.tone-bad { background: #321a1a; }
+.sig ul { margin: 4px 0 0; padding-left: 18px; color: var(--text-2); font-size: 13px; }
+.empty { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.alert { width: 100px; background: var(--bg); border: 1px solid var(--line-2); border-radius: 8px; padding: 5px 8px; margin-right: 8px; }
+tr.hit td { background: #12301f; }
+.rules { display: flex; flex-direction: column; gap: 8px; padding-left: 20px; color: var(--text-2); }

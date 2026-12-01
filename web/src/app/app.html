@@ -1,0 +1,62 @@
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a routerLink="/" class="brand" aria-label="Sankar Stock Screener home">
+    <svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true"><rect x="2" y="14" width="5" height="12" rx="1" fill="#f5b83d"/><rect x="11" y="8" width="5" height="18" rx="1" fill="#f5b83d" opacity=".7"/><rect x="20" y="2" width="5" height="24" rx="1" fill="#f5b83d" opacity=".45"/></svg>
+    <span>Sankar Stock Screener</span>
+  </a>
+  <nav aria-label="Main">
+    <a routerLink="/" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }">Home</a>
+    <a routerLink="/screener" routerLinkActive="on">Find stocks</a>
+    <a routerLink="/my-stocks" routerLinkActive="on">My stocks</a>
+    <a routerLink="/learn" routerLinkActive="on">Learn</a>
+  </nav>
+  <div class="search">
+    <label class="box">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="#9aa6bf" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <span class="sr-only">Search a stock</span>
+      <input type="search" placeholder="Search a stock: name or symbol (e.g. TCS)" [value]="q()"
+             (input)="q.set($any($event.target).value); active.set(0)" (keydown)="key($event)"
+             role="combobox" aria-autocomplete="list" [attr.aria-expanded]="results().length > 0" aria-controls="search-list">
+    </label>
+    @if (results().length) {
+      <ul class="dd" id="search-list" role="listbox">
+        @for (s of results(); track s.symbol; let i = $index) {
+          <li role="option" [attr.aria-selected]="i === active()" [class.act]="i === active()" (mousedown)="go(s.symbol)">
+            <span><b>{{ s.symbol }}</b> <span class="muted small">{{ s.name }}</span></span>
+            <span class="badge tone-{{ V[s.verdict].tone }}">{{ V[s.verdict].label }}</span>
+          </li>
+        }
+      </ul>
+    }
+  </div>
+  @if (data.meta(); as m) {
+    <div class="status small muted" title="Data is refreshed automatically every evening">
+      <span class="dot" [class.demo]="m.demo"></span>
+      {{ m.demo ? 'DEMO data' : 'Prices of ' + m.price_date }} · updated {{ updated() }}
+    </div>
+  }
+</header>
+
+@if (data.meta()?.demo) {
+  <div class="notice demo banner" role="status">
+    <b>Demo mode:</b> these are fictional companies with random numbers, for testing the website only. The live site fills with real NSE data after the first daily data run.
+  </div>
+}
+
+<main id="main">
+  @if (data.loading()) {
+    <div class="page"><p class="muted">Loading market data…</p></div>
+  } @else if (data.error()) {
+    <div class="page"><div class="notice"><b>Data not available yet.</b> {{ data.error() }}<br>
+      If you just deployed, wait for the first daily data run to finish (GitHub → Actions).</div></div>
+  } @else {
+    <router-outlet />
+  }
+</main>
+
+<footer class="foot small muted">
+  <p><b>Not investment advice.</b> Sankar Stock Screener is an educational tool. Numbers come from public sources and can be wrong or late. Always read the company’s annual report and decide for yourself, or consult a SEBI-registered adviser.</p>
+  @if (data.meta(); as m) {
+    <p>{{ m.counts.analysed | number }} stocks analysed out of {{ m.counts.listed | number }} listed on NSE · Sources: {{ m.sources.join(' · ') }}</p>
+  }
+</footer>

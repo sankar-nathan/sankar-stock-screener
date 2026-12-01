@@ -1,0 +1,213 @@
+<div class="page">
+  @if (s(); as s) {
+    <header class="head">
+      <div class="who">
+        <a routerLink="/screener" class="small">← Back to screener</a>
+        <h1>{{ s.name }}</h1>
+        <p class="small muted">NSE: <b>{{ s.symbol }}</b> · {{ s.sector }}{{ s.industry ? ' · ' + s.industry : '' }} ·
+          <app-term k="cap_size">{{ s.cap_size }} cap</app-term> · <app-term k="volatility">{{ s.risk ?? '—' }} risk</app-term></p>
+      </div>
+      <div class="px">
+        <span class="mono price">{{ f.inr(s.price) }}</span>
+        <span class="mono" [class]="f.cls(s.chg_1d)">{{ f.pct(s.chg_1d, 2, true) }} today</span>
+      </div>
+      <div class="btns">
+        <button class="btn" (click)="pf.toggleWatch(s.symbol, s.buy_below)">{{ pf.isWatched(s.symbol) ? '★ Watching' : '☆ Watchlist' }}</button>
+        <button class="btn primary" (click)="showAdd.set(!showAdd())">+ I bought this</button>
+      </div>
+    </header>
+
+    @if (showAdd()) {
+      <form class="card add" (submit)="$event.preventDefault(); addHolding(q.value, p.value, dt.value)">
+        <label class="field">Quantity <input #q class="input" type="number" min="1" step="1" required></label>
+        <label class="field">Buy price (₹) <input #p class="input" type="number" step="0.05" [value]="s.price" required></label>
+        <label class="field">Buy date <input #dt class="input" type="date" [value]="today()" required></label>
+        <button class="btn primary" type="submit">Save to My stocks</button>
+        <p class="small muted">Saved only in this browser. We then tell you when to sell.</p>
+      </form>
+    }
+    @if (added()) { <div class="notice">Saved. Your personal sell signals are on <a routerLink="/my-stocks">My stocks</a>.</div> }
+
+    <!-- ================= THE 3 ANSWERS ================= -->
+    <section class="answers" aria-label="Summary">
+      <button type="button" class="ans card" (click)="jump('quality')">
+        <span class="q">1 · Is it a good company?</span>
+        <span class="badge big tone-{{ V[s.verdict].tone }}">{{ V[s.verdict].label }}</span>
+        <span class="small">Passes {{ s.passed }} of {{ s.total }} health checks{{ flags().length ? ' · ' + flags().length + ' warning(s)' : '' }}</span>
+      </button>
+      <button type="button" class="ans card" (click)="jump('price')">
+        <span class="q">2 · Is now a good time to buy?</span>
+        <span class="badge big tone-{{ Z[s.zone].tone }}">{{ Z[s.zone].label }}</span>
+        <span class="small">{{ guide()?.title }}</span>
+      </button>
+      <button type="button" class="ans card" (click)="jump('sell')">
+        <span class="q">3 · When should I sell?</span>
+        <span class="badge big tone-{{ E[s.exit].tone }}">{{ E[s.exit].label }}</span>
+        <span class="small">{{ s.trim_above ? 'Consider booking profit above ' + f.inr(s.trim_above) : E[s.exit].short }}</span>
+      </button>
+    </section>
+
+    <!-- ================= 1. QUALITY ================= -->
+    <section id="quality" class="card">
+      <h2>1 · Is it a good company?</h2>
+      <div class="row">
+        <div class="checks">
+          <h3>Health checks {{ s.financial ? '(lender version)' : '' }}</h3>
+          @for (c of checks().uni; track c.id) {
+            <div class="chk">
+              <span class="ic" [class.ok]="c.ok === true" [class.no]="c.ok === false" [attr.aria-label]="c.ok === null ? 'no data' : c.ok ? 'pass' : 'fail'">{{ c.ok === null ? '?' : c.ok ? '✓' : '✗' }}</span>
+              <div class="txt"><b>{{ c.question }}</b><span class="small muted">{{ c.why }}</span></div>
+              <div class="val"><span class="mono">{{ c.val }}</span><span class="small muted">{{ c.rule }}</span></div>
+            </div>
+          }
+          @if (checks().sec.length) {
+            <h3 class="mt">{{ s.sector }} checks</h3>
+            @for (c of checks().sec; track c.id) {
+              <div class="chk">
+                <span class="ic" [class.ok]="c.ok === true" [class.no]="c.ok === false">{{ c.ok === null ? '?' : c.ok ? '✓' : '✗' }}</span>
+                <div class="txt"><b>{{ c.question }}</b><span class="small muted">{{ c.why }}</span></div>
+                <div class="val"><span class="mono">{{ c.val }}</span><span class="small muted">{{ c.rule }}</span></div>
+              </div>
+            }
+          }
+        </div>
+        <div class="side">
+          <div class="scorebox">
+            <app-score-ring [value]="s.score" />
+            <div class="pillars">
+              @for (p of pillars(); track p.name) {
+                <div class="pl" [title]="p.tip"><span class="small">{{ p.name }}</span>
+                  <div class="bar"><span [style.width.%]="p.v ?? 0" [style.background]="(p.v ?? 0) >= 70 ? '#3ddc97' : (p.v ?? 0) >= 45 ? '#f5b83d' : '#ff7a6b'"></span></div>
+                  <span class="mono small">{{ f.num(p.v, 0) }}</span></div>
+              }
+            </div>
+          </div>
+          <p class="small muted"><app-term k="score">Stock score</app-term>: rank against {{ s.sector }} companies.</p>
+          <h3 class="mt">Warning signs</h3>
+          @for (fl of flags(); track fl.id) {
+            <div class="flag"><span class="badge" [class.tone-bad]="fl.severity === 'flag'" [class.tone-warn]="fl.severity !== 'flag'">{{ fl.severity === 'flag' ? 'Red flag' : 'Caution' }}</span> {{ fl.text }}</div>
+          } @empty { <p class="small good">✓ No warning signs found in the numbers.</p> }
+          @if (checks().notInData.length) {
+            <div class="notice small mt">
+              <b>Before buying, also check in the annual report:</b>
+              <ul>@for (x of checks().notInData; track x) { <li>{{ x }}</li> }</ul>
+            </div>
+          }
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 2. PRICE ================= -->
+    <section id="price" class="card">
+      <h2>2 · Is now a good time to buy?</h2>
+      @if (s.zone !== 'not_valued') {
+        <app-zone-meter [ratio]="s.ratio" [active]="s.zone" />
+      }
+      <div class="row mt">
+        <div class="plan tone-{{ guide()?.tone }}">
+          <h3>{{ guide()?.title }}</h3>
+          <ul>@for (st of guide()?.steps ?? []; track st) { <li>{{ st }}</li> }</ul>
+        </div>
+        <div class="levels">
+          <div class="tile"><div class="label"><app-term k="fair_value">Fair value</app-term> (estimate)</div><div class="value">{{ f.inr(s.fair_value) }}</div><div class="small muted">Confidence: {{ s.fv_confidence ?? '—' }}</div></div>
+          <div class="tile"><div class="label">Buy zone starts below</div><div class="value up">{{ f.inr(s.buy_below) }}</div></div>
+          <div class="tile"><div class="label">Deep value below</div><div class="value up">{{ f.inr(d()?.deep_value_below ?? null) }}</div></div>
+          <div class="tile"><div class="label"><app-term k="mos">Upside to fair value</app-term></div><div class="value" [class]="f.cls(s.mos)">{{ f.pct(s.mos, 0, true) }}</div></div>
+        </div>
+      </div>
+      @if (d()?.zone_reason) { <p class="notice small mt">{{ d()!.zone_reason }}</p> }
+
+      <div class="charthead mt">
+        <h3>Price vs buy and sell levels</h3>
+        <div class="seg" role="group" aria-label="Chart range">
+          <button class="chip" [class.on]="range() === '1y'" (click)="range.set('1y')">1 year</button>
+          <button class="chip" [class.on]="range() === '5y'" (click)="range.set('5y')">5 years</button>
+        </div>
+      </div>
+      @if (d()) { <app-price-chart [points]="chartPoints()" [levels]="levels()" /> } @else if (!missing()) { <p class="muted small">Loading chart…</p> }
+
+      <div class="row mt">
+        <div class="flex1">
+          <h3>How we estimate fair value</h3>
+          <table class="data plain">
+            <tbody>
+              @for (m of methods(); track m.name) { <tr><td>{{ m.name }}</td><td class="mono r">{{ f.inr(m.v) }}</td></tr> }
+              <tr class="tot"><td>Fair value = middle of these estimates</td><td class="mono r">{{ f.inr(s.fair_value) }}</td></tr>
+            </tbody>
+          </table>
+          @if (s.cyclical) { <p class="small warnc mt"><app-term k="cyclical">Cyclical business</app-term>: profits swing with the cycle, so a low P/E can be a trap. {{ d()?.valuation_basis === 'pb' ? 'We value it on net worth (P/B) instead.' : 'Be extra careful buying when profits are at a record high.' }}</p> }
+        </div>
+        <div class="flex1">
+          <h3>Valuation numbers</h3>
+          <div class="grid3">
+            <div class="tile"><div class="label"><app-term k="pe">P/E</app-term></div><div class="value">{{ f.num(s.pe, 1) }}</div></div>
+            <div class="tile"><div class="label"><app-term k="pb">P/B</app-term></div><div class="value">{{ f.num(s.pb, 2) }}</div></div>
+            <div class="tile"><div class="label"><app-term k="div_yield">Dividend yield</app-term></div><div class="value">{{ f.pct(s.div_yield, 2) }}</div></div>
+            <div class="tile"><div class="label"><app-term k="dma200">200-day average</app-term></div><div class="value">{{ f.inr(d()?.dma200 ?? null) }}</div></div>
+            <div class="tile"><div class="label">1-year high / low</div><div class="value sm">{{ f.inr(d()?.high_52w ?? null) }} / {{ f.inr(d()?.low_52w ?? null) }}</div></div>
+            <div class="tile"><div class="label"><app-term k="drawdown">Below 1-yr high</app-term></div><div class="value">{{ f.pct(s.drawdown_52w, 0) }}</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 3. SELL ================= -->
+    <section id="sell" class="card">
+      <h2>3 · When should I sell?</h2>
+      <div class="now">
+        <span class="badge big tone-{{ E[s.exit].tone }}">Today: {{ E[s.exit].label }}</span>
+        <span>{{ E[s.exit].short }}</span>
+      </div>
+      @if (s.exit_reasons.length) {
+        <ul class="reasons">@for (r of s.exit_reasons; track r) { <li>{{ ER[r] ?? r }}</li> }</ul>
+      }
+      <h3 class="mt">Your sell rules for this stock</h3>
+      <div class="rules">
+        @for (r of sellRules(); track r.when; let i = $index) {
+          <div class="sr"><span class="n mono">{{ i + 1 }}</span><div><b>If:</b> {{ r.when }}<br><b>Then:</b> {{ r.then }}</div></div>
+        }
+      </div>
+      <p class="small muted mt">Add this stock under “I bought this” and <a routerLink="/my-stocks">My stocks</a> will check these rules against your own buy price every day.</p>
+    </section>
+
+    <!-- ================= FINANCIALS ================= -->
+    <div class="row">
+      <section class="card flex1">
+        <div class="charthead"><h3>Track record ({{ d()?.annual?.length ?? 0 }} years)</h3>
+          <div class="seg">
+            <button class="chip" [class.on]="finView() === 'revenue_cr'" (click)="finView.set('revenue_cr')">Sales</button>
+            <button class="chip" [class.on]="finView() === 'profit_cr'" (click)="finView.set('profit_cr')">Profit</button>
+            <button class="chip" [class.on]="finView() === 'eps'" (click)="finView.set('eps')">EPS</button>
+            <button class="chip" [class.on]="finView() === 'cfo_cr'" (click)="finView.set('cfo_cr')">Cash flow</button>
+          </div>
+        </div>
+        <app-bars [data]="fin()" label="Yearly values" />
+        <p class="small muted">{{ finView() === 'eps' ? '₹ per share' : '₹ crore' }} · profit grew in {{ d()?.profit_up_years ?? '—' }} years</p>
+      </section>
+      <section class="card flex1">
+        <h3>Key numbers</h3>
+        <div class="grid3 mt">
+          <div class="tile"><div class="label"><app-term k="mcap">Market cap</app-term></div><div class="value sm">{{ f.cr(s.mcap_cr) }}</div></div>
+          <div class="tile"><div class="label"><app-term k="roe">ROE</app-term></div><div class="value">{{ f.pct(s.roe) }}</div></div>
+          <div class="tile"><div class="label"><app-term k="roce">ROCE</app-term></div><div class="value">{{ f.pct(s.roce) }}</div></div>
+          <div class="tile"><div class="label"><app-term k="sales_cagr">Sales growth</app-term></div><div class="value">{{ f.pct(s.sales_cagr) }}</div></div>
+          <div class="tile"><div class="label"><app-term k="eps_cagr">Profit growth</app-term></div><div class="value">{{ f.pct(s.eps_cagr) }}</div></div>
+          <div class="tile"><div class="label"><app-term k="de">Debt / equity</app-term></div><div class="value">{{ f.num(s.de, 2) }}</div></div>
+          <div class="tile"><div class="label"><app-term k="op_margin">Operating margin</app-term></div><div class="value">{{ f.pct(s.op_margin) }}</div></div>
+          <div class="tile"><div class="label"><app-term k="insider_pct">Promoters/insiders</app-term></div><div class="value">{{ f.pct(s.insider_pct, 0) }}</div></div>
+          <div class="tile"><div class="label">1-year return</div><div class="value" [class]="f.cls(s.ret_1y)">{{ f.pct(s.ret_1y, 0, true) }}</div></div>
+        </div>
+      </section>
+    </div>
+
+    @if (d()?.about) {
+      <section class="card"><h3>About the company</h3><p class="small about">{{ d()!.about }}</p>
+        @if (d()!.website) { <a class="small" [href]="d()!.website" target="_blank" rel="noopener">{{ d()!.website }}</a> }</section>
+    }
+    <p class="small muted">Financials updated {{ s.fund_age_days ?? '?' }} day(s) ago · Price as of {{ d()?.last_date ?? data.meta()?.price_date }} ·
+      <a [href]="'https://www.nseindia.com/get-quotes/equity?symbol=' + s.symbol" target="_blank" rel="noopener">NSE page</a> ·
+      <a [href]="'https://www.bseindia.com/'" target="_blank" rel="noopener">Annual reports (BSE)</a></p>
+  } @else {
+    <div class="notice">Stock “{{ symbol() }}” is not in our list. It may be too small or illiquid, or have too little data. Try the search box above.</div>
+  }
+</div>

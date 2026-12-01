@@ -1,0 +1,98 @@
+<div class="page">
+  <header class="title">
+    <div>
+      <h1>My stocks</h1>
+      <p class="muted">Your holdings checked against clear sell rules every day. Saved only in this browser. Use “Back up” to move them to another device.</p>
+    </div>
+    <div class="acts">
+      <button class="btn small" (click)="download()">Back up (download)</button>
+      <label class="btn small">Restore<input type="file" accept="application/json" class="sr-only" (change)="upload($event)"></label>
+      @if (msg()) { <span class="small muted">{{ msg() }}</span> }
+    </div>
+  </header>
+
+  @if (rows().length) {
+    <section class="grid-auto">
+      <div class="card tight"><div class="small muted">Invested</div><div class="mono big">{{ f.inr(totals().cost) }}</div></div>
+      <div class="card tight"><div class="small muted">Value today</div><div class="mono big">{{ f.inr(totals().value) }}</div></div>
+      <div class="card tight"><div class="small muted">Overall gain</div><div class="mono big" [class]="f.cls(totals().gain)">{{ f.pct(totals().gain, 1, true) }}</div></div>
+      <div class="card tight"><div class="small muted">Need your attention</div><div class="mono big" [class.down]="totals().actions > 0">{{ totals().actions }}</div></div>
+    </section>
+
+    <section class="list">
+      @for (r of rows(); track r.i) {
+        <article class="card hold">
+          <div class="top">
+            <div class="who">
+              <a [routerLink]="['/stock', r.h.symbol]" class="sym">{{ r.h.symbol }}</a>
+              <span class="small muted">{{ r.s?.name ?? 'Not in today’s list' }}</span>
+            </div>
+            <div class="nums">
+              <div><span class="small muted">Bought</span><span class="mono">{{ r.h.qty }} × {{ f.inr(r.h.price) }}</span></div>
+              <div><span class="small muted">Now</span><span class="mono">{{ f.inr(r.s?.price ?? null) }}</span></div>
+              <div><span class="small muted">Gain</span><span class="mono" [class]="f.cls(r.gain)">{{ f.pct(r.gain, 1, true) }}</span></div>
+              <div><span class="small muted">Held</span><span class="mono">{{ r.days }} days</span></div>
+            </div>
+            <button class="btn small ghost" (click)="pf.removeHolding(r.i)" [attr.aria-label]="'Remove ' + r.h.symbol">Remove</button>
+          </div>
+          @if (r.sig) {
+            <div class="sig tone-{{ E[r.sig.action].tone }}">
+              <span class="badge tone-{{ E[r.sig.action].tone }}">{{ E[r.sig.action].label }}</span>
+              <div><b>{{ r.sig.title }}</b>
+                <ul>@for (x of r.sig.reasons; track x) { <li>{{ x }}</li> }</ul></div>
+            </div>
+          }
+          @if (r.s) {
+            <p class="small muted">Company quality: <b>{{ V[r.s.verdict].label }}</b> · Price zone: <b>{{ Z[r.s.zone].label }}</b> ·
+              Book profit above {{ f.inr(r.s.trim_above) }} · {{ r.days < 365 ? 'Selling within 12 months is taxed as short-term gain.' : 'Held over 12 months (long-term).' }}</p>
+          }
+        </article>
+      }
+    </section>
+  } @else {
+    <div class="card empty">
+      <h2>No stocks added yet</h2>
+      <p class="muted">Open any stock and press <b>“+ I bought this”</b>. Sankar Stock Screener will then tell you when to hold, review, book profit or sell.</p>
+      <a class="btn primary" routerLink="/screener" [queryParams]="{ preset: 'beginner' }">Find a good stock →</a>
+    </div>
+  }
+
+  <section class="card">
+    <h2>Watchlist</h2>
+    <p class="small muted">Good companies waiting for a better price. Set the price you'd be happy to buy at; we show it when it's reached.</p>
+    @if (watch().length) {
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>Stock</th><th>Price</th><th>Quality</th><th>Price zone</th><th>Buy below (our estimate)</th><th>Your alert price</th><th></th></tr></thead>
+          <tbody>
+            @for (x of watch(); track x.w.symbol) {
+              <tr [class.hit]="x.hit || x.inZone">
+                <td><a [routerLink]="['/stock', x.w.symbol]" class="sym">{{ x.w.symbol }}</a></td>
+                <td class="mono">{{ f.inr(x.s?.price ?? null) }}</td>
+                <td>@if (x.s) { <span class="badge tone-{{ V[x.s.verdict].tone }}">{{ V[x.s.verdict].label }}</span> }</td>
+                <td>@if (x.s) { <span class="badge tone-{{ Z[x.s.zone].tone }}">{{ Z[x.s.zone].label }}</span> }</td>
+                <td class="mono">{{ f.inr(x.s?.buy_below ?? null) }}</td>
+                <td><input class="alert mono" type="number" step="0.05" [value]="x.w.alert ?? ''" (change)="setAlert(x.w.symbol, $any($event.target).value)" [attr.aria-label]="'Alert price for ' + x.w.symbol">
+                  @if (x.hit) { <span class="badge tone-good">Alert reached</span> } @else if (x.inZone) { <span class="badge tone-good">In buy zone</span> }</td>
+                <td><button class="btn small ghost" (click)="pf.toggleWatch(x.w.symbol)">Remove</button></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else { <p class="muted small">Empty. Press “☆ Watchlist” on any stock page.</p> }
+  </section>
+
+  <section class="card">
+    <h2>The sell rules we check</h2>
+    @if (data.rules(); as r) {
+      <ol class="rules small">
+        <li><b>Red flags → <app-term k="exit">Consider selling</app-term>.</b> The business shows losses, cash problems or dangerous debt.</li>
+        <li><b><app-term k="stop_loss">Stop-loss</app-term>:</b> down {{ r.exit.personal.stop_loss_pct }}% from your price <i>and</i> quality weakened → sell.</li>
+        <li><b>Book profit:</b> up {{ r.exit.personal.target_gain_pct }}%+ <i>and</i> price over 30% above fair value → sell about 1/3.</li>
+        <li><b><app-term k="trailing_stop">Trailing stop</app-term>:</b> fell {{ r.exit.personal.trailing_stop_pct }}% from its peak since you bought → review the business.</li>
+        <li><b>Price down, business strong → hold.</b> Falling prices alone are not a reason to sell a good company.</li>
+      </ol>
+    }
+  </section>
+</div>

@@ -1,0 +1,213 @@
+# ---------------------------------------------------------------------------
+# Sankar Stock Screener screening rules — the single source of truth.
+# The pipeline uses these to pre-compute verdicts, and the website reads the
+# exported copy (rules.json) to show every rule in plain English and to let
+# users tweak thresholds.  Change a number here -> the next daily run applies it.
+# ---------------------------------------------------------------------------
+version: 1
+
+universe:
+  series: [EQ]                     # NSE series to include (EQ = normal equity)
+  min_avg_traded_value_cr: 0.5     # skip stocks trading < ₹50 lakh a day (hard to buy/sell)
+  min_price: 10                    # skip penny stocks
+  fundamentals_refresh_per_run: 450   # oldest N stocks get fresh fundamentals each run
+  price_history_years: 6
+
+market:
+  bond_yield_pct: 7.2              # long-term AAA bond yield used in the Graham value formula
+  cost_of_equity_pct: 12.0         # return investors expect from Indian equities
+  long_term_growth_pct: 6.0
+
+# Sector groups.  'financial' sectors skip debt-based checks (borrowing is their raw material).
+# 'cyclical' sectors are valued on price-to-book, because their profits swing with the cycle.
+sectors:
+  Banks:                   {financial: true,  cyclical: false, valuation: pb}
+  Finance (NBFC):          {financial: true,  cyclical: false, valuation: pb}
+  Insurance:               {financial: true,  cyclical: false, valuation: pe}
+  Capital Markets:         {financial: false, cyclical: false, valuation: pe}
+  IT & Software:           {financial: false, cyclical: false, valuation: pe}
+  FMCG:                    {financial: false, cyclical: false, valuation: pe}
+  Pharma & Healthcare:     {financial: false, cyclical: false, valuation: pe}
+  Auto:                    {financial: false, cyclical: false, valuation: pe}
+  Capital Goods:           {financial: false, cyclical: false, valuation: pe}
+  Defence:                 {financial: false, cyclical: false, valuation: pe}
+  Metals & Mining:         {financial: false, cyclical: true,  valuation: pb}
+  Cement & Building:       {financial: false, cyclical: true,  valuation: pe}
+  Chemicals:               {financial: false, cyclical: true,  valuation: pe}
+  Oil & Gas:               {financial: false, cyclical: true,  valuation: pb}
+  Power & Utilities:       {financial: false, cyclical: false, valuation: pe}
+  Realty:                  {financial: false, cyclical: true,  valuation: pb}
+  Telecom & Media:         {financial: false, cyclical: false, valuation: pe}
+  Consumer Discretionary:  {financial: false, cyclical: false, valuation: pe}
+  Others:                  {financial: false, cyclical: false, valuation: pe}
+
+# ---------------------------------------------------------------------------
+# STAGE 1 — universal checks (every stock).  op: gte / lte
+# ---------------------------------------------------------------------------
+universal:
+  default:
+    - {id: roce,        metric: roce,         op: gte, value: 15,  unit: '%', question: "Does it earn good returns on the money it uses?", why: "ROCE above 15% means every ₹100 invested in the business earns ₹15+ a year. Great companies keep this high for years."}
+    - {id: roe,         metric: roe,          op: gte, value: 12,  unit: '%', question: "Does it earn well on shareholders' money?", why: "ROE shows the yearly profit on the owners' money. Below 12% is no better than a fixed deposit with extra risk."}
+    - {id: sales_growth, metric: sales_cagr,  op: gte, value: 10,  unit: '%', question: "Are sales growing?", why: "Yearly sales growth of 10%+ shows customers want more of what the company sells."}
+    - {id: profit_growth, metric: eps_cagr,   op: gte, value: 10,  unit: '%', question: "Is profit per share growing?", why: "Share prices follow earnings in the long run. Growing profit per share is the engine of returns."}
+    - {id: low_debt,    metric: de,           op: lte, value: 0.5, unit: 'x', question: "Is debt under control?", why: "Debt-to-equity below 0.5 means the company owes less than half of what the owners put in. Low debt = survives bad years."}
+    - {id: interest,    metric: int_cover,    op: gte, value: 4,   unit: 'x', question: "Can it easily pay interest?", why: "Operating profit should be at least 4× the interest bill, so a bad year doesn't put it in trouble."}
+    - {id: cash,        metric: cfo_to_pat,   op: gte, value: 0.8, unit: 'x', question: "Are profits real cash?", why: "Cash from operations should be close to reported profit. If not, profits may be stuck in unpaid bills or inventory."}
+    - {id: liquidity,   metric: avg_value_cr, op: gte, value: 2,   unit: '₹ Cr', question: "Is it easy to buy and sell?", why: "At least ₹2 crore traded per day means you can enter and exit without moving the price."}
+  financial:   # banks, NBFCs, insurers
+    - {id: roe,         metric: roe,          op: gte, value: 12,  unit: '%', question: "Does it earn well on shareholders' money?", why: "For lenders ROE is the key return measure. 15%+ is excellent, below 12% is weak."}
+    - {id: roa,         metric: roa,          op: gte, value: 1.0, unit: '%', question: "Does it earn well on its loans and assets?", why: "Banks earn a thin margin on huge assets. ROA above 1% is the mark of a well-run lender."}
+    - {id: book_growth, metric: bv_cagr,      op: gte, value: 10,  unit: '%', question: "Is the company's net worth growing?", why: "A lender's book value (net worth) should compound at 10%+ a year."}
+    - {id: profit_growth, metric: eps_cagr,   op: gte, value: 10,  unit: '%', question: "Is profit per share growing?", why: "Steady profit growth shows the lender is growing without bad loans eating profits."}
+    - {id: capital,     metric: equity_to_assets, op: gte, value: 8, unit: '%', question: "Does it have enough capital cushion?", why: "Owners' money as a share of total assets. A thicker cushion absorbs bad loans."}
+    - {id: liquidity,   metric: avg_value_cr, op: gte, value: 2,   unit: '₹ Cr', question: "Is it easy to buy and sell?", why: "At least ₹2 crore traded per day means you can enter and exit easily."}
+
+# ---------------------------------------------------------------------------
+# STAGE 2 — sector checks (only the stock's own sector).  Missing sector -> none.
+# not_in_data lists metrics beginners should still check in the annual report.
+# ---------------------------------------------------------------------------
+sector_checks:
+  Banks:
+    checks:
+      - {id: bank_roa, metric: roa, op: gte, value: 1.2, unit: '%', question: "Top-tier return on assets?", why: "The best Indian banks earn ROA of 1.2%+."}
+      - {id: bank_roe, metric: roe, op: gte, value: 14, unit: '%', question: "Top-tier ROE?", why: "Leading private banks deliver 14–18% ROE."}
+      - {id: bank_pb, metric: pb, op: lte, value: 3.5, unit: 'x', question: "Not priced too richly vs net worth?", why: "Banks are valued on price-to-book. Above 3.5× leaves little room for error."}
+    not_in_data: ["CASA ratio (cheap deposits) > 40%", "Gross NPA (bad loans) < 3%", "Net NPA < 1%", "Capital adequacy > 15%", "Provision coverage > 70%"]
+  Finance (NBFC):
+    checks:
+      - {id: nbfc_roa, metric: roa, op: gte, value: 1.8, unit: '%', question: "Strong return on assets?", why: "Good NBFCs earn 2%+ ROA because they lend at higher rates than banks."}
+      - {id: nbfc_roe, metric: roe, op: gte, value: 14, unit: '%', question: "Strong ROE?", why: "Quality NBFCs compound shareholder money at 14%+."}
+      - {id: nbfc_growth, metric: sales_cagr, op: gte, value: 15, unit: '%', question: "Is the loan business growing fast?", why: "Revenue growth reflects loan-book growth."}
+    not_in_data: ["Stage-3 (bad) assets < 3%", "Capital adequacy > 15%", "Cost of borrowing trend"]
+  Insurance:
+    checks:
+      - {id: ins_roe, metric: roe, op: gte, value: 12, unit: '%', question: "Decent ROE?", why: "Insurers grow slowly in profit but should still earn 12%+."}
+    not_in_data: ["VNB margin (profit on new policies)", "13th-month persistency > 80%", "Solvency ratio > 150%", "Combined ratio < 100% (general insurers)"]
+  Capital Markets:
+    checks:
+      - {id: cm_roe, metric: roe, op: gte, value: 20, unit: '%', question: "High ROE (asset-light business)?", why: "AMCs, brokers and exchanges need little capital, so ROE should be 20%+."}
+      - {id: cm_margin, metric: op_margin, op: gte, value: 30, unit: '%', question: "High operating margin?", why: "Scale businesses keep 30%+ of revenue as operating profit."}
+    not_in_data: ["Assets under management / market share", "Monthly SIP inflows", "Active clients"]
+  IT & Software:
+    checks:
+      - {id: it_margin, metric: op_margin, op: gte, value: 15, unit: '%', question: "Healthy operating margin?", why: "Good IT firms keep 18–25% of revenue as operating profit."}
+      - {id: it_debt, metric: de, op: lte, value: 0.2, unit: 'x', question: "Almost debt-free?", why: "IT is asset-light; a good IT company should need almost no debt."}
+      - {id: it_roce, metric: roce, op: gte, value: 25, unit: '%', question: "Very high ROCE?", why: "Leaders earn 30%+ ROCE."}
+    not_in_data: ["Constant-currency revenue growth", "Large deal wins (TCV)", "Employee attrition", "Top-client concentration"]
+  FMCG:
+    checks:
+      - {id: fmcg_roce, metric: roce, op: gte, value: 25, unit: '%', question: "Strong brand returns (ROCE)?", why: "Brands earn very high returns on little capital; 25%+ is typical for leaders."}
+      - {id: fmcg_margin, metric: op_margin, op: gte, value: 12, unit: '%', question: "Good operating margin?", why: "Pricing power shows up as stable 12%+ margins."}
+      - {id: fmcg_debt, metric: de, op: lte, value: 0.3, unit: 'x', question: "Low debt?", why: "FMCG generates cash; it shouldn't need much debt."}
+    not_in_data: ["Volume growth (units sold) vs price growth", "Rural vs urban demand", "Advertising spend % of sales"]
+  Pharma & Healthcare:
+    checks:
+      - {id: ph_margin, metric: op_margin, op: gte, value: 15, unit: '%', question: "Healthy operating margin?", why: "Good pharma and hospital businesses keep 15–25% as operating profit."}
+      - {id: ph_roce, metric: roce, op: gte, value: 15, unit: '%', question: "Good ROCE?", why: "Shows research and plants are earning their keep."}
+    not_in_data: ["US FDA inspection status (warning letters)", "R&D spend % of sales", "Hospital occupancy / revenue per bed"]
+  Auto:
+    checks:
+      - {id: auto_roce, metric: roce, op: gte, value: 15, unit: '%', question: "Good ROCE?", why: "Auto is capital-heavy; 15%+ ROCE shows efficient plants."}
+      - {id: auto_debt, metric: de, op: lte, value: 0.5, unit: 'x', question: "Manageable debt?", why: "Auto demand is cyclical; low debt helps survive slow years."}
+    not_in_data: ["Monthly sales volumes & market share", "EV readiness", "Dealer inventory days"]
+  Capital Goods:
+    checks:
+      - {id: cg_roce, metric: roce, op: gte, value: 15, unit: '%', question: "Good ROCE?", why: "Shows projects are profitable after the capital tied up in them."}
+      - {id: cg_cash, metric: cfo_to_pat, op: gte, value: 0.6, unit: 'x', question: "Collecting cash from customers?", why: "Project companies often wait for payments; at least 60% of profit should arrive as cash."}
+      - {id: cg_debt, metric: de, op: lte, value: 0.6, unit: 'x', question: "Manageable debt?", why: "Large projects need working capital, but debt shouldn't run away."}
+    not_in_data: ["Order book ÷ yearly sales (> 3× = good visibility)", "New order inflow growth", "Working-capital days"]
+  Defence:
+    checks:
+      - {id: def_roce, metric: roce, op: gte, value: 18, unit: '%', question: "High ROCE?", why: "Leading defence makers earn 20%+ ROCE with government advances."}
+      - {id: def_debt, metric: de, op: lte, value: 0.3, unit: 'x', question: "Low debt?", why: "Defence PSUs usually carry little debt."}
+    not_in_data: ["Order book ÷ sales", "Indigenisation share", "Export orders"]
+  Metals & Mining:
+    checks:
+      - {id: met_nd, metric: net_debt_ebitda, op: lte, value: 2.0, unit: 'x', question: "Can it repay debt from 2 years of earnings?", why: "Cyclical businesses must keep net debt below 2× yearly operating profit to survive downturns."}
+      - {id: met_pb, metric: pb, op: lte, value: 2.0, unit: 'x', question: "Reasonably priced vs net worth?", why: "For metals, price-to-book is more reliable than P/E, which looks cheapest exactly at the peak."}
+    not_in_data: ["Operating profit per tonne", "Global commodity price trend", "Cost position vs peers"]
+  Cement & Building:
+    checks:
+      - {id: cem_roce, metric: roce, op: gte, value: 12, unit: '%', question: "Decent ROCE?", why: "Cement is capital-heavy; 12%+ ROCE is good through the cycle."}
+      - {id: cem_nd, metric: net_debt_ebitda, op: lte, value: 2.0, unit: 'x', question: "Debt under control?", why: "New plants are funded with debt; keep it below 2× operating profit."}
+    not_in_data: ["Operating profit per tonne", "Capacity utilisation", "Regional cement prices"]
+  Chemicals:
+    checks:
+      - {id: chem_roce, metric: roce, op: gte, value: 15, unit: '%', question: "Good ROCE?", why: "Specialty chemical leaders earn 18%+."}
+      - {id: chem_debt, metric: de, op: lte, value: 0.6, unit: 'x', question: "Manageable debt?", why: "Chemical cycles (and Chinese price cuts) punish indebted companies."}
+    not_in_data: ["Capacity utilisation", "China pricing pressure", "Long-term customer contracts"]
+  Oil & Gas:
+    checks:
+      - {id: oil_nd, metric: net_debt_ebitda, op: lte, value: 2.5, unit: 'x', question: "Debt under control?", why: "Refiners and producers are capital-heavy; keep net debt below 2.5× operating profit."}
+      - {id: oil_div, metric: div_yield, op: gte, value: 2, unit: '%', question: "Pays a decent dividend?", why: "Many oil & gas stocks are owned for dividends."}
+    not_in_data: ["Refining margins (GRM)", "Government fuel-pricing policy"]
+  Power & Utilities:
+    checks:
+      - {id: pw_de, metric: de, op: lte, value: 2.0, unit: 'x', question: "Debt within utility norms?", why: "Power plants are funded with long-term debt; up to 2× equity is normal."}
+      - {id: pw_roe, metric: roe, op: gte, value: 12, unit: '%', question: "Earns its regulated return?", why: "Regulated utilities typically earn 12–16% ROE."}
+    not_in_data: ["Plant load factor", "Power purchase agreements", "Renewable capacity pipeline"]
+  Realty:
+    checks:
+      - {id: re_de, metric: de, op: lte, value: 0.7, unit: 'x', question: "Debt under control?", why: "Real-estate crashes hit indebted developers hardest."}
+      - {id: re_cash, metric: cfo_to_pat, op: gte, value: 0.5, unit: 'x', question: "Collecting cash?", why: "Booked sales must turn into collections."}
+    not_in_data: ["Pre-sales (bookings) growth", "Collections", "Land bank"]
+  Telecom & Media:
+    checks:
+      - {id: tel_nd, metric: net_debt_ebitda, op: lte, value: 3.0, unit: 'x', question: "Debt manageable vs earnings?", why: "Telecom carries heavy spectrum debt; under 3× operating profit is acceptable."}
+    not_in_data: ["Revenue per user (ARPU)", "Subscriber growth"]
+  Consumer Discretionary:
+    checks:
+      - {id: cd_roce, metric: roce, op: gte, value: 15, unit: '%', question: "Good ROCE?", why: "Retailers, durables and apparel makers should earn 15%+."}
+      - {id: cd_debt, metric: de, op: lte, value: 0.6, unit: 'x', question: "Manageable debt?", why: "Spending on non-essentials falls in slowdowns; low debt is a safety net."}
+    not_in_data: ["Same-store sales growth", "Market share", "Store additions"]
+
+# ---------------------------------------------------------------------------
+# STAGE 3 — deep dive: red flags remove a stock, cautions only warn.
+# ---------------------------------------------------------------------------
+red_flags:
+  loss_latest:      {severity: flag,    text: "Made a loss in the latest year"}
+  repeated_losses:  {severity: flag,    text: "Made losses in 2 or more of the last 4 years"}
+  negative_equity:  {severity: flag,    text: "Owes more than it owns (negative net worth)"}
+  negative_cfo:     {severity: flag,    text: "Cash from business was negative in 2 of the last 3 years", nonfin_only: true}
+  paper_profits:    {severity: flag,    text: "Profits are not turning into cash (cash < 50% of profit over 3 years)", nonfin_only: true}
+  high_debt:        {severity: flag,    text: "Very high debt (more than 2× owners' money)", nonfin_only: true, threshold: 2.0, sector_threshold: {Power & Utilities: 3.0, Telecom & Media: 3.5}}
+  falling_sales:    {severity: caution, text: "Sales fell 2 years in a row"}
+  falling_profit:   {severity: caution, text: "Profit fell 2 years in a row"}
+  debt_jump:        {severity: caution, text: "Debt rose sharply over 2 years", nonfin_only: true}
+  big_fall:         {severity: caution, text: "Price has fallen more than 50% from its 1-year high"}
+  low_holding:      {severity: caution, text: "Promoters/insiders own less than 25%"}
+
+# ---------------------------------------------------------------------------
+# Scoring (0–100, percentile within the stock's sector)
+# ---------------------------------------------------------------------------
+scoring:
+  weights: {quality: 30, growth: 20, safety: 20, valuation: 20, momentum: 10}
+  min_sector_size: 6        # smaller sectors are ranked against the whole market
+  verdict:                  # quality verdict = "Is it a good company?"
+    strong: {min_pass_ratio: 0.75, min_quality: 50}
+    good:   {min_pass_ratio: 0.5}
+
+# ---------------------------------------------------------------------------
+# STAGE 4 — valuation zones = price ÷ fair value
+# ---------------------------------------------------------------------------
+valuation:
+  zones:
+    - {id: deep_value, max_ratio: 0.70, label: "Deep value",  advice: "Rarely this cheap. Check nothing is broken, then buy in parts."}
+    - {id: buy,        max_ratio: 0.90, label: "Buy zone",    advice: "Priced below fair value. A good time to start buying in parts."}
+    - {id: fair,       max_ratio: 1.10, label: "Fair price",  advice: "Fairly priced. Fine to buy slowly for the long term; no discount."}
+    - {id: expensive,  max_ratio: 1.30, label: "Expensive",   advice: "Priced above fair value. Wait for a dip or buy very small."}
+    - {id: overheated, max_ratio: 999,  label: "Overheated",  advice: "Far above fair value. Avoid new buying; holders may book some profit."}
+  pe_cap: 80                # ignore P/E above this when building medians
+  graham_growth_cap_pct: 20
+  trend_ok_vs_200dma: 0.90  # price ≥ 90% of 200-day average = trend not broken
+
+# ---------------------------------------------------------------------------
+# When to sell — stock-level signals (personal rules live in the website)
+# ---------------------------------------------------------------------------
+exit:
+  overvalued_ratio: 1.30          # price ÷ fair value above this -> trim
+  trend_break_vs_200dma: 0.85     # price below 85% of 200-day average -> review
+  personal:
+    stop_loss_pct: 20             # sell/review if down 20% from your buy price AND quality weakened
+    trailing_stop_pct: 25         # review if price fell 25% from its highest close since you bought
+    target_gain_pct: 50           # consider partial profit booking above +50% if expensive

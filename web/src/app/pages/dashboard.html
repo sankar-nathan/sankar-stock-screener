@@ -1,0 +1,115 @@
+<div class="page">
+  <section class="hero card">
+    <div class="intro">
+      <h1>Invest like a careful owner, not a gambler</h1>
+      <p class="muted">Sankar Stock Screener answers the 3 questions every beginner should ask, for {{ data.meta()?.counts?.analysed ?? 0 }} Indian stocks, refreshed every evening.</p>
+    </div>
+    <ol class="three">
+      <li>
+        <span class="num">1</span>
+        <div><h3>Is it a good company?</h3><p class="muted small">Profit, growth, debt and cash checks, adapted to each sector.</p></div>
+      </li>
+      <li>
+        <span class="num">2</span>
+        <div><h3>Is now a good price to buy?</h3><p class="muted small">Today's price compared with an estimated fair value.</p></div>
+      </li>
+      <li>
+        <span class="num">3</span>
+        <div><h3>When should I sell?</h3><p class="muted small">Clear sell rules for your own stocks, based on price and business health.</p></div>
+      </li>
+    </ol>
+    <div class="cta">
+      <a class="btn primary" routerLink="/screener" [queryParams]="{ preset: 'beginner' }">Show me good stocks at a good price →</a>
+      <a class="btn" routerLink="/learn">New to stocks? Start here</a>
+    </div>
+  </section>
+
+  @if (data.meta()?.indices?.length) {
+    <section class="grid-auto" aria-label="Market indices">
+      @for (ix of data.meta()!.indices!; track ix.key) {
+        <div class="card tight idx">
+          <div class="small muted">{{ ix.name }}</div>
+          <div class="mono big">{{ f.num(ix.value, ix.value < 100 ? 2 : 0) }}</div>
+          <div class="row-s small"><span class="mono" [class]="f.cls(ix.chg_1d)">{{ f.pct(ix.chg_1d, 2, true) }} today</span>
+            <span class="muted">1Y {{ f.pct(ix.ret_1y, 1, true) }}</span></div>
+          <app-spark [values]="spark(ix.series)" [color]="(ix.ret_1y ?? 0) >= 0 ? '#3ddc97' : '#ff7a6b'" />
+        </div>
+      }
+    </section>
+  }
+
+  <div class="row">
+    @if (mood(); as m) {
+      <section class="card mood">
+        <h2>Is the market cheap or expensive?</h2>
+        <p class="small muted">Typical large company's price compared with its <app-term k="fair_value">fair value</app-term></p>
+        <div class="scale" role="img" [attr.aria-label]="'Market is ' + (m.zone?.label ?? 'unknown')">
+          <div class="grad"></div>
+          <div class="pin" [style.left.%]="m.pos"></div>
+        </div>
+        <div class="scale-l small muted"><span>Cheap</span><span>Fair</span><span>Expensive</span></div>
+        <p class="verdict">Verdict: <span class="badge tone-{{ m.zone?.tone ?? 'none' }}">{{ m.zone?.label ?? '—' }}</span></p>
+        <p class="small">{{ m.advice }}</p>
+        <div class="grid2">
+          <div class="tile"><div class="label">Stocks above their <app-term k="dma200">200-day avg</app-term></div><div class="value">{{ f.pct(m.pct_above_200dma, 0) }}</div></div>
+          <div class="tile"><div class="label">Rising / falling today</div><div class="value"><span class="up">{{ m.advances }}</span> / <span class="down">{{ m.declines }}</span></div></div>
+        </div>
+      </section>
+    }
+
+    <section class="card picks">
+      <div class="head"><h2>Beginner buy list</h2><a class="small" routerLink="/screener" [queryParams]="{ preset: 'beginner' }">See all →</a></div>
+      <p class="small muted">Strong large/mid-size companies whose price is in the buy zone and not in a downtrend.</p>
+      @if (picks().length) {
+        <ul class="list">
+          @for (s of picks(); track s.symbol) {
+            <li><a [routerLink]="['/stock', s.symbol]">
+              <span class="who"><b>{{ s.symbol }}</b><span class="small muted">{{ s.sector }}</span></span>
+              <span class="mono small">{{ f.inr(s.price) }}</span>
+              <span class="badge tone-{{ Z[s.zone].tone }}">{{ Z[s.zone].label }}</span>
+              <span class="mono score" title="Stock score">{{ f.num(s.score, 0) }}</span>
+            </a></li>
+          }
+        </ul>
+      } @else {
+        <p class="empty">No stock meets all the conditions today. That usually means the market is expensive. Patience is a strategy too.</p>
+      }
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="head"><h2>Sectors: last month's move</h2><span class="small muted">Tile colour = median 1-month return · click to screen the sector</span></div>
+    <div class="map">
+      @for (t of tiles(); track t.sector) {
+        <a class="tile-s" [class.big]="t.big" [style.background]="t.bg" routerLink="/screener" [queryParams]="{ sector: t.sector }">
+          <b>{{ t.sector }}</b>
+          <span class="mono">{{ f.pct(t.ret_1m, 1, true) }}</span>
+          <span class="meta">{{ t.count }} stocks · {{ t.strong }} strong · {{ t.buy_zone }} in buy zone</span>
+        </a>
+      }
+    </div>
+  </section>
+
+  <div class="row">
+    <section class="card half">
+      <h2>Ready-made screens</h2>
+      <div class="presets">
+        @for (p of presets; track p.id) {
+          <a class="preset" routerLink="/screener" [queryParams]="{ preset: p.id }"><b>{{ p.name }}</b><span class="small muted">{{ p.hint }}</span></a>
+        }
+      </div>
+    </section>
+    <section class="card half">
+      <h2>Big companies flashing sell signals</h2>
+      <p class="small muted">If you own these, open them and read why.</p>
+      <ul class="list">
+        @for (s of sellAlerts(); track s.symbol) {
+          <li><a [routerLink]="['/stock', s.symbol]">
+            <span class="who"><b>{{ s.symbol }}</b><span class="small muted">{{ s.sector }}</span></span>
+            <span class="badge tone-{{ E[s.exit].tone }}">{{ E[s.exit].label }}</span>
+          </a></li>
+        } @empty { <li class="empty">No large or mid-size company shows a sell signal today.</li> }
+      </ul>
+    </section>
+  </div>
+</div>

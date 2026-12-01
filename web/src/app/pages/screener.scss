@@ -1,0 +1,51 @@
+.title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.layout { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.panel { flex: 1 1 330px; max-width: 420px; padding: 0; overflow: hidden; }
+.results { flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.filters { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; border-bottom: 1px solid var(--line); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sec-toggle { all: unset; cursor: pointer; color: var(--text-2); font-size: 13px; }
+.tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
+.tabs button { all: unset; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px;
+  font-size: 12px; color: var(--muted); border-bottom: 2px solid transparent; }
+.tabs button .mono { font-size: 16px; }
+.tabs button.on { color: var(--text); background: var(--panel-2); border-bottom-color: var(--accent); }
+.tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.stage { padding: 16px 18px 20px; display: flex; flex-direction: column; gap: 10px; }
+.stage h2 { margin: 0; font-size: 17px; }
+.sub { margin-top: 6px; color: var(--text-2); font-size: 13px; }
+.strict { display: flex; flex-wrap: wrap; gap: 6px; }
+.rule { background: var(--panel-2); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.rule.off { opacity: .5; }
+.rtop { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.q { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; cursor: pointer; }
+.q input, .flag input, .switch input { accent-color: var(--accent); width: 16px; height: 16px; margin-top: 2px; flex: none; }
+.rbot { display: flex; align-items: center; gap: 8px; }
+.num { width: 84px; background: var(--bg); border: 1px solid var(--line-2); border-radius: 8px; padding: 5px 8px; color: var(--accent); }
+.why { color: var(--muted); }
+.why summary, .lend summary { cursor: pointer; color: var(--text-2); }
+.lend { display: flex; flex-direction: column; gap: 10px; }
+.lend[open] summary { margin-bottom: 10px; }
+.flag { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid #1c2744; font-size: 13px; cursor: pointer; }
+.flag span:nth-child(2) { flex: 1; }
+.switch { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; cursor: pointer; }
+.zones { display: flex; flex-direction: column; gap: 6px; }
+.zone { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-2); opacity: .55; }
+.zone.on { opacity: 1; border-color: var(--accent); background: #1b2642; }
+.zone:focus-visible { outline: 2px solid var(--accent); }
+.funnel { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.fcard { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+.fcard b { font-size: 22px; }
+.fcard.on { border-color: var(--accent); background: #1b2642; }
+.fcard.base { cursor: default; }
+.fcard:focus-visible { outline: 2px solid var(--accent); }
+.sym { font-weight: 600; color: var(--text); }
+.sym:hover { color: var(--accent); }
+.nm { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+.scorev { font-size: 15px; font-weight: 600; }
+.empty { text-align: center; color: var(--muted); padding: 30px !important; white-space: normal !important; }
+.pager { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.notice ul { margin: 6px 0 0; padding-left: 18px; }
+@media (max-width: 760px) { .panel { max-width: none; } .funnel { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fcard.base { grid-column: span 2; } }
