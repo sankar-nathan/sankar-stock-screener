@@ -59,7 +59,7 @@
 
     <section class="card picks">
       <div class="head"><h2>Beginner buy list</h2><a class="small" routerLink="/screener" [queryParams]="{ preset: 'beginner' }">See all →</a></div>
-      <p class="small muted">Strong large/mid-size companies whose price is in the buy zone and not in a downtrend.</p>
+      <p class="small muted">Strong large/mid-size companies with no warning signs, a reliable fair-value estimate, a price in the buy zone, and no downtrend. A short list is normal: the rules are strict on purpose.</p>
       @if (picks().length) {
         <ul class="list">
           @for (s of picks(); track s.symbol) {

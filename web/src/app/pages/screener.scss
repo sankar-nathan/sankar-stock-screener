@@ -39,7 +39,7 @@
 .fcard { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
 .fcard b { font-size: 22px; }
 .fcard.on { border-color: var(--accent); background: #1b2642; }
-.fcard.base { cursor: default; }
+
 .fcard:focus-visible { outline: 2px solid var(--accent); }
 .sym { font-weight: 600; color: var(--text); }
 .sym:hover { color: var(--accent); }
@@ -48,4 +48,4 @@
 .empty { text-align: center; color: var(--muted); padding: 30px !important; white-space: normal !important; }
 .pager { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .notice ul { margin: 6px 0 0; padding-left: 18px; }
-@media (max-width: 760px) { .panel { max-width: none; } .funnel { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fcard.base { grid-column: span 2; } }
+@media (max-width: 760px) { .panel { max-width: none; } .funnel { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fcard:first-child { grid-column: span 2; } }

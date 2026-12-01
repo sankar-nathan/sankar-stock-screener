@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import statistics
 from typing import Any
 
 import numpy as np
@@ -95,6 +96,21 @@ def price_metrics(prices: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def monthly_multiple(prices_sym: pd.DataFrame, per_share: list, key: str, lag_days: int = 60,
+                     years: int = 5) -> list[dict]:
+    """Month-end price ÷ the latest yearly per-share value that was public at that date."""
+    if not per_share:
+        return []
+    px = prices_sym.set_index("date")["close"].resample("ME").last().dropna()
+    px = px[px.index >= px.index.max() - pd.DateOffset(years=years)]
+    out, ps = [], sorted(per_share)
+    for d, p in px.items():
+        known = [v for fy, v in ps if fy + pd.Timedelta(days=lag_days) <= d]
+        if known and known[-1] > 0:
+            out.append({"date": d.strftime("%Y-%m-%d"), key: p / known[-1]})
+    return out
+
+
 def price_on(prices_sym: pd.DataFrame, when: pd.Timestamp) -> float | None:
     """Last close on or before `when` (prices_sym sorted by date)."""
     sub = prices_sym[prices_sym["date"] <= when]
@@ -104,8 +120,46 @@ def price_on(prices_sym: pd.DataFrame, when: pd.Timestamp) -> float | None:
 
 
 # --------------------------------------------------------------------------- fundamentals
+INFO_MONEY = ("netIncomeToCommon", "totalRevenue", "ebitda", "totalDebt", "totalCash",
+              "operatingCashflow", "freeCashflow")
+
+
+def statement_currency(payload: dict) -> str:
+    """'INR' or 'USD'. Some dual-listed companies (e.g. Infosys) file their Yahoo statements in USD."""
+    info = payload.get("info", {}) or {}
+    cur = info.get("financialCurrency")
+    if cur:
+        return str(cur).upper()
+    # older stored data has no currency field: detect USD by the size of EPS vs profit per share
+    te, sh = _num(info.get("trailingEps")), _num(info.get("sharesOutstanding"))
+    net = _series(payload.get("income", {}), "Net Income Common Stockholders", "Net Income")
+    if te and sh and net and net[-1][1] > 0:
+        r = te / (net[-1][1] / sh)
+        if 82 <= r <= 100:
+            return "USD"
+    return "INR"
+
+
+def to_inr(payload: dict, fx) -> dict:
+    """Convert a USD-reported payload to rupees, using the USD/INR rate on each statement date."""
+    out = {"info": dict(payload.get("info", {}))}
+    for k in INFO_MONEY:
+        if _num(out["info"].get(k)) is not None:
+            out["info"][k] = out["info"][k] * fx(None)
+    for part in ("income", "balance", "cashflow", "balance_q"):
+        out[part] = {}
+        for d, vals in (payload.get(part) or {}).items():
+            rate = fx(pd.Timestamp(d))
+            out[part][d] = {k: (v if k in ("Ordinary Shares Number", "Share Issued") else v * rate)
+                            for k, v in vals.items()}
+    return out
+
+
 def fundamental_metrics(symbol: str, payload: dict, price: float | None,
-                        prices_sym: pd.DataFrame | None, rules: dict) -> dict[str, Any]:
+                        prices_sym: pd.DataFrame | None, rules: dict, fx=None) -> dict[str, Any]:
+    currency = statement_currency(payload)
+    if currency == "USD":
+        payload = to_inr(payload, fx or (lambda d: rules["market"].get("usd_inr_fallback", 88.0)))
     info = payload.get("info", {}) or {}
     inc, bal, cf = payload.get("income", {}), payload.get("balance", {}), payload.get("cashflow", {})
 
@@ -123,6 +177,10 @@ def fundamental_metrics(symbol: str, payload: dict, price: float | None,
     cash = _series(bal, "Cash And Cash Equivalents")
     shares_s = _series(bal, "Ordinary Shares Number", "Share Issued")
     cfo = _series(cf, "Operating Cash Flow")
+    bq = payload.get("balance_q", {}) or {}
+    equity_q = _series(bq, "Stockholders Equity", "Common Stock Equity")
+    debt_q = _series(bq, "Total Debt")
+    assets_q = _series(bq, "Total Assets")
     fcf = _series(cf, "Free Cash Flow")
 
     sector = sector_group(info.get("sector"), info.get("industry"))
@@ -131,10 +189,31 @@ def fundamental_metrics(symbol: str, payload: dict, price: float | None,
 
     shares = _num(info.get("sharesOutstanding")) or _latest(shares_s)
     eq_l, debt_l, net_l = _latest(equity), _latest(debt) or 0.0, _latest(net)
+    assets_l = _latest(assets)
+    # balance-sheet items: use the newest of annual vs latest quarterly/half-year filing
+    if equity_q and (not equity or equity_q[-1][0] > equity[-1][0]):
+        eq_l = equity_q[-1][1]
+        debt_l = (_latest(debt_q) if debt_q and debt_q[-1][0] == equity_q[-1][0] else debt_l) or 0.0
+        assets_l = _latest(assets_q) if assets_q and assets_q[-1][0] == equity_q[-1][0] else assets_l
     ebit_l = _latest(ebit)
-    eps_ttm = _num(info.get("trailingEps"))
-    if eps_ttm is None and net_l is not None and shares:
-        eps_ttm = net_l / shares
+    # Trailing-12-month EPS: Yahoo's own figure is sometimes not adjusted after a split/bonus.
+    # Take the middle of up to 3 independent estimates, so one bad source can't decide alone.
+    cands = [v for v in (_num(info.get("trailingEps")),
+                         (_num(info.get("netIncomeToCommon")) / shares) if (shares and _num(info.get("netIncomeToCommon"))) else None,
+                         (net_l / shares) if (shares and net_l is not None) else None) if v is not None]
+    if len(cands) >= 3:
+        eps_ttm = statistics.median(cands)
+    elif len(cands) == 2:
+        a, b = cands
+        eps_ttm = min(a, b) if (a > 0 and b > 0 and max(a, b) / min(a, b) > 1.5) else a
+    else:
+        eps_ttm = cands[0] if cands else None
+    eps_fy = (net_l / shares) if (shares and net_l is not None) else None
+    # one-time profit jumps (asset sales, inventory gains) shouldn't make a stock look cheap
+    eps_value = eps_ttm
+    spike = bool(eps_ttm and eps_fy and eps_fy > 0 and eps_ttm > 1.6 * eps_fy)
+    if spike:
+        eps_value = 1.6 * eps_fy
     bvps = (eq_l / shares) if (eq_l and shares) else _num(info.get("bookValue"))
 
     m: dict[str, Any] = {"symbol": symbol, "sector": sector, "industry": info.get("industry"),
@@ -143,15 +222,33 @@ def fundamental_metrics(symbol: str, payload: dict, price: float | None,
     m["name"] = info.get("longName") or info.get("shortName")
     m["mcap_cr"] = (_num(info.get("marketCap")) or ((price or 0) * (shares or 0)) or None)
     m["mcap_cr"] = m["mcap_cr"] / 1e7 if m["mcap_cr"] else None
-    m["eps_ttm"], m["bvps"] = eps_ttm, bvps
+    # cross-check net worth: Yahoo's balance sheet sometimes includes subsidiaries' minority
+    # shareholders (e.g. HDFC Bank). If it disagrees with Yahoo's own book value by >25%,
+    # trust the book value and warn the user to verify.
+    bv_info = _num(info.get("bookValue"))
+    bv_mismatch = bool(bvps and bv_info and bv_info > 0 and not (0.8 <= bvps / bv_info <= 1.25))
+    if bv_mismatch:
+        bvps = bv_info
+    m["eps_ttm"], m["bvps"], m["eps_value"] = eps_ttm, bvps, eps_value
+    m["bv_mismatch"] = bv_mismatch
+    m["currency_converted"] = currency != "INR"
     m["pe"] = price / eps_ttm if (price and eps_ttm and eps_ttm > 0) else None
     m["pb"] = price / bvps if (price and bvps and bvps > 0) else _num(info.get("priceToBook"))
+    if bv_mismatch and shares and net_l is not None:
+        eq_l = bvps * shares          # use the consistent net worth everywhere below
     m["ev_ebitda"] = _num(info.get("enterpriseToEbitda"))
 
-    roe = _num(info.get("returnOnEquity"))
-    m["roe"] = roe * 100 if roe is not None else _safe_div(net_l, eq_l, 100)
-    roa = _num(info.get("returnOnAssets"))
-    m["roa"] = roa * 100 if roa is not None else _safe_div(net_l, _latest(assets), 100)
+    # ROE / ROA the Screener.in way: last full year's profit / average of opening & closing balance
+    def _avg_last2(s):
+        return (s[-1][1] + s[-2][1]) / 2 if len(s) >= 2 else _latest(s)
+    roe_y, roa_y = _num(info.get("returnOnEquity")), _num(info.get("returnOnAssets"))
+    avg_eq, avg_as = _avg_last2(equity), _avg_last2(assets)
+    if bv_mismatch:
+        avg_eq = eq_l
+    m["roe"] = (_safe_div(net_l, avg_eq, 100) if (net_l is not None and avg_eq and avg_eq > 0)
+                else (roe_y * 100 if roe_y is not None else None))
+    m["roa"] = (_safe_div(net_l, avg_as, 100) if (net_l is not None and avg_as)
+                else (roa_y * 100 if roa_y is not None else None))
     cap_emp = None
     if _latest(assets) is not None and _latest(cur_liab) is not None:
         cap_emp = _latest(assets) - _latest(cur_liab)
@@ -172,7 +269,7 @@ def fundamental_metrics(symbol: str, payload: dict, price: float | None,
         # no interest line: only "unlimited cover" when the company really has no debt
         m["int_cover"] = 99.0 if (ebit_l and ebit_l > 0 and debt_l <= 0) else None
     m["current_ratio"] = None if financial else _safe_div(_latest(cur_assets), _latest(cur_liab))
-    m["equity_to_assets"] = _safe_div(eq_l, _latest(assets), 100)
+    m["equity_to_assets"] = _safe_div(eq_l, assets_l, 100)
 
     # cash conversion: operating cash flow vs profit over the last 3 years
     cfo3 = [v for _, v in cfo[-3:]]
@@ -184,9 +281,12 @@ def fundamental_metrics(symbol: str, payload: dict, price: float | None,
         (debt_l - (_latest(cash) or 0)) / ebitda if ebitda and ebitda > 0 else None)
 
     m["sales_cagr"] = _cagr(revenue)
-    m["eps_cagr"] = _cagr(eps) if len(eps) >= 2 else _cagr(net)
+    # profit growth from net profit (immune to bonus issues / splits that break per-share history)
+    m["eps_cagr"] = _cagr(net) if len(net) >= 2 else _cagr(eps)
     m["bv_cagr"] = _cagr(equity)
     m["years_of_data"] = len(net)
+    # if profit multiplied over the history window, old P/Es were inflated by depressed profits
+    m["profit_jumped"] = bool(len(net) >= 2 and net[0][1] > 0 and net[-1][1] / net[0][1] > 2.5)
     if len(net) >= 2:
         ups = sum(1 for (_, a), (_, b) in zip(net, net[1:]) if b > a)
         m["profit_up_years"] = f"{ups}/{len(net) - 1}"
@@ -204,18 +304,15 @@ def fundamental_metrics(symbol: str, payload: dict, price: float | None,
     m["inst_pct"] = inst * 100 if inst is not None else None
 
     # ----------------------------------------------------------- history of valuation multiples
+    # Monthly P/E and P/B history. Prices are split/bonus-adjusted, so per-share values must be
+    # too: we divide yearly profit and net worth by TODAY's share count (Yahoo's reported EPS
+    # is not always restated after bonus issues, e.g. HDFC Bank).
     pe_hist, pb_hist = [], []
-    if prices_sym is not None and not prices_sym.empty:
-        for d, e in eps:
-            p = price_on(prices_sym, d)
-            if p and e > 0:
-                pe_hist.append({"date": d.strftime("%Y-%m-%d"), "pe": p / e})
-        sh_by_date = dict(shares_s)
-        for d, eq in equity:
-            sh = sh_by_date.get(d) or shares
-            p = price_on(prices_sym, d)
-            if p and sh and eq > 0:
-                pb_hist.append({"date": d.strftime("%Y-%m-%d"), "pb": p / (eq / sh)})
+    if prices_sym is not None and not prices_sym.empty and shares:
+        eps_adj = [(d, v / shares) for d, v in net]
+        bv_adj = [(d, v / shares) for d, v in equity]
+        pe_hist = monthly_multiple(prices_sym, eps_adj, "pe")
+        pb_hist = monthly_multiple(prices_sym, bv_adj, "pb")
     m["pe_hist"], m["pb_hist"] = pe_hist, pb_hist
 
     # ----------------------------------------------------------- red flags (data-driven only)
@@ -227,18 +324,27 @@ def fundamental_metrics(symbol: str, payload: dict, price: float | None,
     if eq_l is not None and eq_l <= 0:
         flags.append("negative_equity")
     if not financial:
-        if sum(1 for _, v in cfo[-3:] if v < 0) >= 2:
-            flags.append("negative_cfo")
-        if m["cfo_to_pat"] is not None and len(cfo3) >= 2 and m["cfo_to_pat"] < 0.5:
-            flags.append("paper_profits")
+        always_profitable = bool(net) and all(v > 0 for _, v in net)
+        if len(cfo) >= 2 and sum(v for _, v in cfo) <= 0:
+            # hard flag unless it's a steadily profitable group whose cash goes into a lending
+            # arm or fast growth (e.g. two-wheeler makers with finance subsidiaries)
+            flags.append("negative_cfo" if always_profitable else "no_cash")
+        elif sum(1 for _, v in cfo[-3:] if v < 0) >= 2:
+            flags.append("negative_cfo")         # caution
+        if m["cfo_to_pat"] is not None and len(cfo3) >= 2 and m["cfo_to_pat"] < 0.5 and "no_cash" not in flags:
+            flags.append("paper_profits")        # caution (lumpy order-based or lending-arm businesses)
         hd = rules["red_flags"]["high_debt"]
         limit = hd.get("sector_threshold", {}).get(sector, hd["threshold"])
         if m["de"] is not None and m["de"] > limit:
-            flags.append("high_debt")
+            # debt is dangerous when profits can't comfortably pay the interest
+            covered = m["int_cover"] is not None and m["int_cover"] >= hd.get("safe_interest_cover", 3)
+            flags.append("high_debt_covered" if covered else "high_debt")
         if len(debt) >= 3 and len(equity) >= 3 and equity[-3][1] > 0 and eq_l and eq_l > 0:
             de_then = debt[-3][1] / equity[-3][1]
             if m["de"] is not None and m["de"] - de_then > 0.5 and m["de"] > 1:
                 flags.append("debt_jump")
+    if spike:
+        flags.append("profit_spike")
     if _down_streak(revenue):
         flags.append("falling_sales")
     if _down_streak(net):
@@ -250,7 +356,8 @@ def fundamental_metrics(symbol: str, payload: dict, price: float | None,
     # annual table for the stock page
     years = sorted({d for d, _ in revenue} | {d for d, _ in net})
     lookup = lambda s: {d: v for d, v in s}  # noqa: E731
-    R, N, E, EQ, D, C = map(lookup, (revenue, net, eps, equity, debt, cfo))
+    eps_adj_l = [(d, v / shares) for d, v in net] if shares else eps
+    R, N, E, EQ, D, C = map(lookup, (revenue, net, eps_adj_l, equity, debt, cfo))
     m["annual"] = [{
         "year": d.strftime("%Y-%m-%d"), "revenue_cr": _cr(R.get(d)), "profit_cr": _cr(N.get(d)),
         "eps": E.get(d), "equity_cr": _cr(EQ.get(d)), "debt_cr": _cr(D.get(d)), "cfo_cr": _cr(C.get(d)),

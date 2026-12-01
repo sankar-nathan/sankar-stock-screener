@@ -1,5 +1,5 @@
 import { Injectable, computed, signal } from '@angular/core';
-import { Meta, Rules, SectorSummary, Stock, StockDetail } from './models';
+import { Excluded, Meta, Rules, SectorSummary, Stock, StockDetail } from './models';
 
 /** Loads the JSON files produced by the daily Python pipeline (served next to the site in /data). */
 @Injectable({ providedIn: 'root' })
@@ -8,6 +8,8 @@ export class DataService {
   readonly meta = signal<Meta | null>(null);
   readonly rules = signal<Rules | null>(null);
   readonly sectors = signal<SectorSummary[]>([]);
+  readonly excluded = signal<Excluded[]>([]);
+  readonly excludedBySymbol = computed(() => new Map(this.excluded().map((e) => [e.symbol, e])));
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);
 
@@ -34,6 +36,8 @@ export class DataService {
       })
       .catch((e) => this.error.set(String(e?.message ?? e)))
       .finally(() => this.loading.set(false));
+    // stocks we deliberately leave out, with the reason (older data runs don't have this file)
+    this.get<Excluded[]>('data/excluded.json').then((e) => this.excluded.set(e)).catch(() => undefined);
   }
 
   detail(symbol: string): Promise<StockDetail | null> {
@@ -57,6 +61,12 @@ export class DataService {
       if (starts.length >= limit) break;
     }
     return [...starts, ...contains].slice(0, limit);
+  }
+
+  searchExcluded(q: string, limit = 4): Excluded[] {
+    const t = q.trim().toLowerCase();
+    if (t.length < 2) return [];
+    return this.excluded().filter((e) => e.symbol.toLowerCase().startsWith(t) || (e.name ?? '').toLowerCase().includes(t)).slice(0, limit);
   }
 
   private async get<T>(url: string): Promise<T> {

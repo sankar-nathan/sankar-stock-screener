@@ -52,6 +52,9 @@ export function buyGuidance(s: Stock): Guidance {
       steps: ['The company is loss-making or has too little data, so we cannot tell if the price is fair.'] };
   const caution = s.verdict === 'average' ? 'Average quality: keep this position small (under 5% of your money).' : 'Keep any one stock under 5–10% of your total investments.';
   const buyBelow = `Buy-zone price: below ${inr(s.buy_below)}.`;
+  if ((s.zone === 'deep_value' || s.zone === 'buy') && s.fv_confidence === 'low')
+    return { title: 'Looks cheap, but our fair-value estimate is unreliable here.', tone: 'warn',
+      steps: ['Verify the profit and book value on Screener.in first.', 'If the numbers match and you still like the business, buy only a small first part.', caution] };
   if (s.zone === 'deep_value' || s.zone === 'buy') {
     if (s.trend_ok === false)
       return { title: 'Cheap, but the price is still falling. Start small.', tone: 'warn',

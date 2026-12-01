@@ -65,6 +65,11 @@ jobs:
           python -m sankar_stock_screener.run --store ../store/raw --out ../store/site \
             ${{ (github.event.inputs.full_prices == 'true') && '--full-prices' || '' }}
 
+      - name: Audit every stock (formulas & rules recomputed independently)
+        if: steps.pipe.outcome == 'success'
+        working-directory: pipeline
+        run: python tools/audit.py ../store/site
+
       - name: Save data to the data branch
         if: steps.pipe.outcome == 'success'
         run: |

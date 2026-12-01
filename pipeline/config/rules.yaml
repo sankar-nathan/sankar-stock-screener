@@ -16,7 +16,8 @@ universe:
 market:
   bond_yield_pct: 7.2              # long-term AAA bond yield used in the Graham value formula
   cost_of_equity_pct: 12.0         # return investors expect from Indian equities
-  long_term_growth_pct: 6.0
+  usd_inr_fallback: 88.0         # only used if the live USD/INR rate can't be downloaded
+  long_term_growth_pct: 8.0      # India's long-run nominal growth is ~10%; 8% is a cautious figure
 
 # Sector groups.  'financial' sectors skip debt-based checks (borrowing is their raw material).
 # 'cyclical' sectors are valued on price-to-book, because their profits swing with the cycle.
@@ -49,7 +50,7 @@ universal:
     - {id: roce,        metric: roce,         op: gte, value: 15,  unit: '%', question: "Does it earn good returns on the money it uses?", why: "ROCE above 15% means every ₹100 invested in the business earns ₹15+ a year. Great companies keep this high for years."}
     - {id: roe,         metric: roe,          op: gte, value: 12,  unit: '%', question: "Does it earn well on shareholders' money?", why: "ROE shows the yearly profit on the owners' money. Below 12% is no better than a fixed deposit with extra risk."}
     - {id: sales_growth, metric: sales_cagr,  op: gte, value: 10,  unit: '%', question: "Are sales growing?", why: "Yearly sales growth of 10%+ shows customers want more of what the company sells."}
-    - {id: profit_growth, metric: eps_cagr,   op: gte, value: 10,  unit: '%', question: "Is profit per share growing?", why: "Share prices follow earnings in the long run. Growing profit per share is the engine of returns."}
+    - {id: profit_growth, metric: eps_cagr,   op: gte, value: 10,  unit: '%', question: "Is profit growing?", why: "Share prices follow profits in the long run. Growing profit is the engine of returns."}
     - {id: low_debt,    metric: de,           op: lte, value: 0.5, unit: 'x', question: "Is debt under control?", why: "Debt-to-equity below 0.5 means the company owes less than half of what the owners put in. Low debt = survives bad years."}
     - {id: interest,    metric: int_cover,    op: gte, value: 4,   unit: 'x', question: "Can it easily pay interest?", why: "Operating profit should be at least 4× the interest bill, so a bad year doesn't put it in trouble."}
     - {id: cash,        metric: cfo_to_pat,   op: gte, value: 0.8, unit: 'x', question: "Are profits real cash?", why: "Cash from operations should be close to reported profit. If not, profits may be stuck in unpaid bills or inventory."}
@@ -58,7 +59,7 @@ universal:
     - {id: roe,         metric: roe,          op: gte, value: 12,  unit: '%', question: "Does it earn well on shareholders' money?", why: "For lenders ROE is the key return measure. 15%+ is excellent, below 12% is weak."}
     - {id: roa,         metric: roa,          op: gte, value: 1.0, unit: '%', question: "Does it earn well on its loans and assets?", why: "Banks earn a thin margin on huge assets. ROA above 1% is the mark of a well-run lender."}
     - {id: book_growth, metric: bv_cagr,      op: gte, value: 10,  unit: '%', question: "Is the company's net worth growing?", why: "A lender's book value (net worth) should compound at 10%+ a year."}
-    - {id: profit_growth, metric: eps_cagr,   op: gte, value: 10,  unit: '%', question: "Is profit per share growing?", why: "Steady profit growth shows the lender is growing without bad loans eating profits."}
+    - {id: profit_growth, metric: eps_cagr,   op: gte, value: 10,  unit: '%', question: "Is profit growing?", why: "Steady profit growth shows the lender is growing without bad loans eating profits."}
     - {id: capital,     metric: equity_to_assets, op: gte, value: 8, unit: '%', question: "Does it have enough capital cushion?", why: "Owners' money as a share of total assets. A thicker cushion absorbs bad loans."}
     - {id: liquidity,   metric: avg_value_cr, op: gte, value: 2,   unit: '₹ Cr', question: "Is it easy to buy and sell?", why: "At least ₹2 crore traded per day means you can enter and exit easily."}
 
@@ -168,9 +169,13 @@ red_flags:
   loss_latest:      {severity: flag,    text: "Made a loss in the latest year"}
   repeated_losses:  {severity: flag,    text: "Made losses in 2 or more of the last 4 years"}
   negative_equity:  {severity: flag,    text: "Owes more than it owns (negative net worth)"}
-  negative_cfo:     {severity: flag,    text: "Cash from business was negative in 2 of the last 3 years", nonfin_only: true}
-  paper_profits:    {severity: flag,    text: "Profits are not turning into cash (cash < 50% of profit over 3 years)", nonfin_only: true}
-  high_debt:        {severity: flag,    text: "Very high debt (more than 2× owners' money)", nonfin_only: true, threshold: 2.0, sector_threshold: {Power & Utilities: 3.0, Telecom & Media: 3.5}}
+  no_cash:          {severity: flag,    text: "The business produced no cash at all over the last years (total operating cash flow ≤ 0)", nonfin_only: true}
+  high_debt:        {severity: flag,    text: "Very high debt (more than 2× owners' money) and profit barely covers the interest", nonfin_only: true, threshold: 2.0, safe_interest_cover: 3, sector_threshold: {Power & Utilities: 3.0, Telecom & Media: 3.5}}
+  negative_cfo:     {severity: caution, text: "Cash from business was negative in 2 of the last 3 years (check why: often a lending arm or big orders)", nonfin_only: true}
+  paper_profits:    {severity: caution, text: "Only part of the profit arrived as cash over 3 years (cash < 50% of profit)", nonfin_only: true}
+  high_debt_covered: {severity: caution, text: "High debt (often a finance subsidiary), but profit covers interest 3× or more", nonfin_only: true}
+  data_mismatch:    {severity: caution, text: "Data sources disagree on this company's net worth: verify the numbers on Screener.in before buying"}
+  profit_spike:     {severity: caution, text: "Last 12 months' profit jumped far above last year's (may be a one-time gain); valued on a capped figure"}
   falling_sales:    {severity: caution, text: "Sales fell 2 years in a row"}
   falling_profit:   {severity: caution, text: "Profit fell 2 years in a row"}
   debt_jump:        {severity: caution, text: "Debt rose sharply over 2 years", nonfin_only: true}
@@ -200,6 +205,8 @@ valuation:
   pe_cap: 80                # ignore P/E above this when building medians
   graham_growth_cap_pct: 20
   trend_ok_vs_200dma: 0.90  # price ≥ 90% of 200-day average = trend not broken
+  min_history_months: 12    # months of P/E or P/B history needed for the 'own history' method
+  method_weights: {own_history: 2, sector: 1, graham: 1, justified_pb: 1}
 
 # ---------------------------------------------------------------------------
 # When to sell — stock-level signals (personal rules live in the website)

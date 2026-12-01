@@ -69,6 +69,12 @@ npx ng serve            # http://localhost:4200
 | Sell signal | *Sell*: red flags. *Book profit*: price > 1.3 × fair value. *Review*: weakening results or price < 85% of its 200-day average. *Hold*: otherwise. |
 | My stocks | Stop-loss (−20% **and** weaker quality), trailing stop (−25% from peak), profit booking (+50% **and** overvalued). Stored in the browser only; use Back up/Restore to move devices. |
 
+## Checking the numbers
+
+- `python tools/audit.py <data folder>` recomputes every zone, check, verdict, sell signal and score for every stock and fails if anything is inconsistent. The daily workflow runs it before publishing.
+- Each stock page has a **Verify on Screener.in** button. Always check a stock there before buying.
+- Data guards: split/bonus-safe per-share history, USD→INR conversion for companies that report in dollars, median of 3 sources for trailing EPS, capped one-time profit spikes, and a cross-check of net worth. When sources disagree, the stock shows a warning and "low confidence".
+
 ## Robustness
 
 - **Last good copy always kept.** Raw data lives on the `data` branch. If a source fails, the pipeline uses the stored copy. If the result looks broken (fewer than 60% of yesterday's stocks), the run fails and the live site keeps yesterday's version.

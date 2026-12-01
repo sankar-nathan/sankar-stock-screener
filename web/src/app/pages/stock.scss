@@ -38,6 +38,8 @@
 .plain .r { text-align: right; white-space: nowrap; }
 .plain .tot td { font-weight: 600; color: var(--accent); border-bottom: 0; }
 .warnc { color: #ffd27a; }
+.warnbox { border-color: #f5b83d; background: #2a2210; color: #ffe2a3; }
+.btns { flex-wrap: wrap; }
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .value.sm { font-size: 15px; }
 .now { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }

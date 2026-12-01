@@ -14,6 +14,7 @@
       <div class="btns">
         <button class="btn" (click)="pf.toggleWatch(s.symbol, s.buy_below)">{{ pf.isWatched(s.symbol) ? '★ Watching' : '☆ Watchlist' }}</button>
         <button class="btn primary" (click)="showAdd.set(!showAdd())">+ I bought this</button>
+        <a class="btn" [href]="'https://www.screener.in/company/' + s.symbol + '/consolidated/'" target="_blank" rel="noopener">Verify on Screener.in ↗</a>
       </div>
     </header>
 
@@ -116,6 +117,9 @@
         </div>
       </div>
       @if (d()?.zone_reason) { <p class="notice small mt">{{ d()!.zone_reason }}</p> }
+      @if (s.fv_confidence === 'low') {
+        <p class="notice small mt warnbox"><b>Low confidence in this fair value.</b> The estimation methods disagree a lot, profits changed sharply in recent years, or data sources disagree. Treat the zone as a rough hint only, and check the numbers on Screener.in before deciding.</p>
+      }
 
       <div class="charthead mt">
         <h3>Price vs buy and sell levels</h3>
@@ -175,7 +179,7 @@
       <section class="card flex1">
         <div class="charthead"><h3>Track record ({{ d()?.annual?.length ?? 0 }} years)</h3>
           <div class="seg">
-            <button class="chip" [class.on]="finView() === 'revenue_cr'" (click)="finView.set('revenue_cr')">Sales</button>
+            <button class="chip" [class.on]="finView() === 'revenue_cr'" (click)="finView.set('revenue_cr')">{{ s.financial ? 'Revenue' : 'Sales' }}</button>
             <button class="chip" [class.on]="finView() === 'profit_cr'" (click)="finView.set('profit_cr')">Profit</button>
             <button class="chip" [class.on]="finView() === 'eps'" (click)="finView.set('eps')">EPS</button>
             <button class="chip" [class.on]="finView() === 'cfo_cr'" (click)="finView.set('cfo_cr')">Cash flow</button>
@@ -183,6 +187,9 @@
         </div>
         <app-bars [data]="fin()" label="Yearly values" />
         <p class="small muted">{{ finView() === 'eps' ? '₹ per share' : '₹ crore' }} · profit grew in {{ d()?.profit_up_years ?? '—' }} years</p>
+        @if (s.financial && finView() === 'revenue_cr') {
+          <p class="small muted">For banks and lenders, revenue here = net interest income (interest earned − interest paid) + other income. Screener.in shows total interest earned, which is larger.</p>
+        }
       </section>
       <section class="card flex1">
         <h3>Key numbers</h3>
@@ -208,6 +215,12 @@
       <a [href]="'https://www.nseindia.com/get-quotes/equity?symbol=' + s.symbol" target="_blank" rel="noopener">NSE page</a> ·
       <a [href]="'https://www.bseindia.com/'" target="_blank" rel="noopener">Annual reports (BSE)</a></p>
   } @else {
-    <div class="notice">Stock “{{ symbol() }}” is not in our list. It may be too small or illiquid, or have too little data. Try the search box above.</div>
+    <div class="notice">
+      @if (data.excludedBySymbol().get(symbol()); as e) {
+        <b>{{ e.symbol }} ({{ e.name }}) is not analysed.</b> Reason: {{ e.reason }}.
+      } @else {
+        Stock “{{ symbol() }}” is not in our list. It may be a BSE-only or SME-platform stock, or too new. Try the search box above.
+      }
+    </div>
   }
 </div>

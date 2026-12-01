@@ -15,6 +15,8 @@ nav a.on { background: #1b2642; color: var(--text); }
   border: 1px solid var(--line-2); border-radius: 12px; box-shadow: 0 16px 40px #000a; z-index: 60; }
 .dd li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
 .dd li.act, .dd li:hover { background: #22305a; }
+.dd li.ex { opacity: .85; }
+.warnx { color: #ffd27a; }
 .status { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--up); }
 .dot.demo { background: var(--accent); }

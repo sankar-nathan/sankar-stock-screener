@@ -44,7 +44,7 @@ class FakeSources:
         frames = []
         for s in symbols:
             r = np.random.default_rng(zlib.crc32((s).encode()))
-            start = 20 if s == "DEMOPENNY" else r.uniform(80, 4000)
+            start = 5 if s == "DEMOPENNY" else r.uniform(80, 4000)
             full_dates = pd.bdate_range(end=end, periods=6 * 252)
             drift = r.normal(0.0004, 0.0003)
             path = start * np.exp(np.cumsum(r.normal(drift, 0.017, len(full_dates))))

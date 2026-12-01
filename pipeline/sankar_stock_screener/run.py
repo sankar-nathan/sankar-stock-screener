@@ -7,6 +7,7 @@ Steps: universe -> prices -> liquidity filter -> fundamentals (rolling refresh)
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import time
@@ -23,7 +24,7 @@ from .metrics import fundamental_metrics, price_metrics
 from .store import Store
 
 log = logging.getLogger("sankar_stock_screener")
-INDICES = ["^NSEI", "^BSESN", "^NSEBANK", "^INDIAVIX"]
+INDICES = ["^NSEI", "^BSESN", "^NSEBANK", "^INDIAVIX", "INR=X"]   # INR=X: USD/INR rate
 CONFIG = Path(__file__).resolve().parent.parent / "config" / "rules.yaml"
 
 
@@ -143,8 +144,23 @@ def step_fundamentals(src, store: Store, eligible: list[str], per_run: int, max_
 
 
 # --------------------------------------------------------------------------- step 5+: analysis
+def make_fx(idx: pd.DataFrame | None, fallback: float):
+    """USD/INR rate on (or before) a date; latest rate when date is None."""
+    if idx is None or idx.empty or "INR=X" not in set(idx["symbol"]):
+        return lambda d: fallback
+    s = idx[idx["symbol"] == "INR=X"].set_index("date")["close"].sort_index()
+
+    def fx(d):
+        if d is None:
+            return float(s.iloc[-1])
+        sub = s[s.index <= d]
+        return float(sub.iloc[-1]) if len(sub) else fallback
+    return fx
+
+
 def analyse(uni: pd.DataFrame, prices: pd.DataFrame, pm: pd.DataFrame, fund: dict,
-            eligible: list[str], rules: dict) -> tuple[pd.DataFrame, dict]:
+            eligible: list[str], rules: dict, idx: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
+    fx = make_fx(idx, rules["market"].get("usd_inr_fallback", 88.0))
     by_sym = {s: g.sort_values("date") for s, g in prices[prices["symbol"].isin(eligible)].groupby("symbol")}
     pm_idx = pm.set_index("symbol")
     names = uni.set_index("symbol")["name"].to_dict()
@@ -155,7 +171,7 @@ def analyse(uni: pd.DataFrame, prices: pd.DataFrame, pm: pd.DataFrame, fund: dic
         if sym not in fund or sym not in pm_idx.index:
             continue
         p = pm_idx.loc[sym].to_dict()
-        m = fundamental_metrics(sym, fund[sym], p["price"], by_sym.get(sym), rules)
+        m = fundamental_metrics(sym, fund[sym], p["price"], by_sym.get(sym), rules, fx)
         m.update(p)
         m["symbol"] = sym
         m["name"] = m.get("name") or names.get(sym, sym)
@@ -164,6 +180,8 @@ def analyse(uni: pd.DataFrame, prices: pd.DataFrame, pm: pd.DataFrame, fund: dic
         m["fund_age_days"] = (now - pd.Timestamp(fetched)).days if fetched else None
         if m.get("drawdown_52w") is not None and m["drawdown_52w"] < -50:
             m["flags"].append("big_fall")
+        if m.get("bv_mismatch"):
+            m["flags"].append("data_mismatch")
         rows.append(m)
         details[sym] = m
     df = pd.DataFrame(rows)
@@ -200,12 +218,41 @@ def analyse(uni: pd.DataFrame, prices: pd.DataFrame, pm: pd.DataFrame, fund: dic
         r["checks"] = analyze.evaluate_checks(r, rules)
         r["verdict"], r["passed"], r["total"] = analyze.quality_verdict(r["checks"], r["flags"], p["q"], rules)
         r["exit"], r["exit_reasons"] = analyze.exit_signal(r, rules)
+        # beginner list: strong company, attractive price, no downtrend, and a fair value we trust
         r["beginner_pick"] = bool(r["verdict"] == "strong" and r["zone"] in ("deep_value", "buy")
-                                  and r.get("trend_ok") and r["cap_size"] in ("Large", "Mid"))
+                                  and r.get("trend_ok") and r["cap_size"] in ("Large", "Mid")
+                                  and r.get("fv_confidence") in ("high", "medium")
+                                  and (r.get("mos") or 0) < 100 and not r["flags"])
         out.append(r)
         details[r["symbol"]].update(r)
     df = pd.DataFrame(out).sort_values("score", ascending=False, na_position="last").reset_index(drop=True)
     return df, {"medians": meds}
+
+
+def excluded_list(uni: pd.DataFrame, pm: pd.DataFrame, fund: dict, analysed: set, u: dict) -> list[dict]:
+    """Every listed stock we don't show, with the plain-English reason (searchable on the site)."""
+    pmi = pm.set_index("symbol") if not pm.empty else pm
+    latest = pm["last_date"].max() if not pm.empty else None
+    out = []
+    for r in uni.itertuples():
+        if r.symbol in analysed:
+            continue
+        if r.symbol not in pmi.index:
+            why = "No recent trading data"
+        else:
+            p = pmi.loc[r.symbol]
+            if p["last_date"] < latest - pd.Timedelta(days=10):
+                why = "Not traded in the last 10 days (suspended or very illiquid)"
+            elif p["price"] < u["min_price"]:
+                why = f"Penny stock (price below ₹{u['min_price']}): too risky for beginners"
+            elif p["avg_value_cr"] < u["min_avg_traded_value_cr"]:
+                why = f"Too little trading (under ₹{u['min_avg_traded_value_cr'] * 100:.0f} lakh a day): hard to buy and sell at a fair price"
+            elif r.symbol not in fund:
+                why = "Company financials not available yet (new listing or data source gap)"
+            else:
+                why = "Not enough data to analyse"
+        out.append({"symbol": r.symbol, "name": r.name, "reason": why})
+    return out
 
 
 def sector_summary(df: pd.DataFrame, meds: dict) -> list[dict]:
@@ -253,7 +300,7 @@ def run(store_dir: str, out_dir: str, sources=None, full_prices: bool = False,
     log.info("eligible (liquid, active, price ≥ ₹%s): %d", u["min_price"], len(eligible))
     budget = max_fetch_minutes if max_fetch_minutes is not None else float(os.getenv("SCREENER_MAX_FETCH_MINUTES", "150"))
     fund = step_fundamentals(src, store, eligible, u["fundamentals_refresh_per_run"], budget, throttle)
-    df, extra = analyse(uni, prices, pm, fund, eligible, rules)
+    df, extra = analyse(uni, prices, pm, fund, eligible, rules, idx)
 
     # validation: never publish a site that suddenly lost most stocks
     prev = store.read_json("last_good.json", {})
@@ -269,8 +316,11 @@ def run(store_dir: str, out_dir: str, sources=None, full_prices: bool = False,
         "sources": ["NSE equity list (nseindia.com)", "Yahoo Finance prices & company financials"],
         "demo": False,
     }
+    excluded = excluded_list(uni, pm, fund, set(df["symbol"]), u)
+    meta["counts"]["excluded"] = len(excluded)
     export(Path(out_dir), df, {r["symbol"]: r for r in df.to_dict("records")}, prices[prices["symbol"].isin(df["symbol"])],
            idx, rules, meta, sector_summary(df, extra["medians"]))
+    (Path(out_dir) / "excluded.json").write_text(json.dumps(excluded, separators=(",", ":")))
     store.write_json("last_good.json", {"analysed": len(df), "at": meta["generated_at"]})
     store.log_run({"analysed": len(df), "eligible": len(eligible), "seconds": round(time.time() - t0)})
     log.info("done: %d stocks exported in %.0fs", len(df), time.time() - t0)

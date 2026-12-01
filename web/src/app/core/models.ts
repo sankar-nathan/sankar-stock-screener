@@ -54,7 +54,7 @@ export interface IndexCard { key: string; name: string; value: number; chg_1d: n
 
 export interface Meta {
   generated_at: string; price_date: string; demo: boolean; sources: string[];
-  counts: { listed: number; eligible: number; analysed: number; with_fundamentals: number };
+  counts: { listed: number; eligible: number; analysed: number; with_fundamentals: number; excluded?: number };
   market: { large_cap_median_ratio: number | null; large_cap_zone: Zone | null; pct_above_200dma: number;
     advances: number; declines: number; verdicts: Record<string, number>; zones: Record<string, number>; exits: Record<string, number> };
   indices?: IndexCard[];
@@ -62,6 +62,8 @@ export interface Meta {
 
 export interface SectorSummary { sector: string; count: number; mcap_cr: number; ret_1m: number | null; ret_1y: number | null;
   chg_1d: number | null; pe_median: number | null; pb_median: number | null; strong: number; buy_zone: number; median_ratio: number | null; }
+
+export interface Excluded { symbol: string; name: string; reason: string; }
 
 export interface Holding { symbol: string; qty: number; price: number; date: string; }
 export interface WatchItem { symbol: string; alert: number | null; added: string; }

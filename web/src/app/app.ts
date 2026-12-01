@@ -17,6 +17,7 @@ export class App {
   readonly q = signal('');
   readonly active = signal(0);
   readonly results = computed<Stock[]>(() => this.data.search(this.q()));
+  readonly missing = computed(() => (this.results().length < 8 ? this.data.searchExcluded(this.q()) : []));
   readonly V = VERDICT; readonly Z = ZONE;
   readonly updated = computed(() => {
     const m = this.data.meta();

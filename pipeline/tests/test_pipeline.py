@@ -48,10 +48,13 @@ def test_nse_parser():
 
 def test_fair_value_and_zone():
     row = {"price": 100.0, "valuation_basis": "pe", "eps_ttm": 5.0, "bvps": 40.0, "financial": False,
-           "eps_cagr": 15.0, "roe": 18.0, "pe_hist": [{"pe": 24.0}, {"pe": 26.0}, {"pe": 25.0}]}
+           "eps_cagr": 15.0, "roe": 18.0, "pe_hist": [{"pe": 24.0 + (i % 3)} for i in range(24)]}
     fv = analyze.fair_value(row, {"pe": 22.0, "pb": 3.0}, RULES)
     assert fv["fair_value"] and fv["zone"] in {z["id"] for z in RULES["valuation"]["zones"]}
     assert set(fv["fv_methods"]) == {"own_history", "sector", "graham"}
+    # weighted: own history (25x) counts double -> fair value between the methods, nearer own history
+    m = fv["fv_methods"]
+    assert abs(fv["fair_value"] - (2 * m["own_history"] + m["sector"] + m["graham"]) / 4) < 1e-6
     loss = analyze.fair_value({**row, "eps_ttm": -1.0}, {"pe": 22.0}, RULES)
     assert loss["zone"] == "not_valued"
 
@@ -77,6 +80,32 @@ def test_end_to_end(tmp_path):
     detail = json.loads((out / "stocks" / f"{s0['symbol']}.json").read_text())
     assert detail["prices"]["daily"] and detail["annual"]
     assert json.loads((out / "rules.json").read_text())["version"] == 1
+    excluded = {e["symbol"]: e["reason"] for e in json.loads((out / "excluded.json").read_text())}
+    assert "Penny stock" in excluded["DEMOPENNY"]
+    # independent audit of every formula and rule must find zero errors
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import audit
+    assert audit.main(str(out)) == 0
     # second run: incremental price update + failed fetches keep old fundamentals
     meta2 = run(str(store), str(out), sources=FakeSources(80, fail_every=3), throttle=0)
     assert meta2["counts"]["analysed"] >= meta["counts"]["analysed"] - 2
+
+
+def test_bank_roe_and_latest_book_value_match_screener_method():
+    """IOB FY26 numbers: ROE = profit / average equity; book value from the newest (half-year) balance sheet."""
+    from sankar_stock_screener.metrics import fundamental_metrics
+    cr = 1e7
+    payload = {
+        "info": {"sector": "Financial Services", "industry": "Banks - Regional", "sharesOutstanding": 1925.7 * cr,
+                 "trailingEps": 3.43, "returnOnEquity": 0.1786},
+        "income": {"2025-03-31": {"Net Income Common Stockholders": 3395.5 * cr},
+                   "2026-03-31": {"Net Income Common Stockholders": 5418.47 * cr}},
+        "balance": {"2025-03-31": {"Stockholders Equity": 32233.35 * cr, "Total Assets": 400000 * cr},
+                    "2026-03-31": {"Stockholders Equity": 36990.67 * cr, "Total Assets": 450000 * cr}},
+        "balance_q": {"2026-09-30": {"Stockholders Equity": 40440.0 * cr, "Total Assets": 470000 * cr}},
+        "cashflow": {},
+    }
+    m = fundamental_metrics("IOB", payload, 31.18, None, RULES)
+    assert abs(m["roe"] - 15.65) < 0.05          # Screener.in shows 15.6%
+    assert abs(m["bvps"] - 21.0) < 0.05          # Screener.in shows ₹21.0 (Sep 2026)
+    assert m["sector"] == "Banks" and m["de"] is None

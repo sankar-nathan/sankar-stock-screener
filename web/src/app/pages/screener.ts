@@ -35,7 +35,7 @@ export class Screener {
   ];
 
   readonly tab = signal(1);
-  readonly view = signal<1 | 2 | 3 | 4>(4);   // which funnel step's results to list
+  readonly view = signal<0 | 1 | 2 | 3 | 4>(4);   // which funnel step's results to list (0 = starting list)
   readonly st = signal<ScreenState | null>(null);
   readonly sort = signal<{ key: SortKey; dir: 1 | -1 }>({ key: 'score', dir: -1 });
   readonly page = signal(0);
@@ -71,7 +71,7 @@ export class Screener {
   readonly rows = computed<Stock[]>(() => {
     const fn = this.funnel();
     if (!fn) return [];
-    const list = [fn.s1, fn.s2, fn.s3, fn.s4][this.view() - 1];
+    const list = [fn.base, fn.s1, fn.s2, fn.s3, fn.s4][this.view()];
     const { key, dir } = this.sort();
     return [...list].sort((a, b) => {
       const x = a[key] as number | string | null, y = b[key] as number | string | null;

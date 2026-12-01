@@ -89,7 +89,7 @@ def total_score(p: dict, weights: dict) -> float | None:
     num = den = 0.0
     for k, w in weights.items():
         v = p[keymap[k]]
-        if v is not None:
+        if v is not None and not (isinstance(v, float) and np.isnan(v)):
             num += v * w
             den += w
     return num / den if den >= 50 else None  # need at least half the weight to be meaningful
@@ -126,7 +126,7 @@ def fair_value(row: dict, med: dict, rules: dict) -> dict:
     val, mk = rules["valuation"], rules["market"]
     price = row.get("price")
     basis = row["valuation_basis"]
-    fund = row.get("eps_ttm") if basis == "pe" else row.get("bvps")
+    fund = (row.get("eps_value") or row.get("eps_ttm")) if basis == "pe" else row.get("bvps")
     out = {"fair_value": None, "fv_methods": {}, "fv_confidence": None, "ratio": None,
            "mos": None, "zone": "not_valued", "zone_reason": None}
     if not price:
@@ -139,7 +139,7 @@ def fair_value(row: dict, med: dict, rules: dict) -> dict:
 
     hist = [h[basis] for h in row.get(f"{basis}_hist", []) if 0 < h[basis] < (val["pe_cap"] if basis == "pe" else 30)]
     methods = {}
-    if len(hist) >= 2:
+    if len(hist) >= val.get("min_history_months", 12):
         methods["own_history"] = statistics.median(hist) * fund
     sec_mult = med.get(basis)
     if sec_mult and not np.isnan(sec_mult):
@@ -157,12 +157,20 @@ def fair_value(row: dict, med: dict, rules: dict) -> dict:
     if not methods:
         out["zone_reason"] = "Not enough data to value"
         return out
-    fv = statistics.median(methods.values())
+    # weighted blend: the company's own valuation history counts most, because quality
+    # companies keep trading at a premium to their sector and to textbook formulas
+    w = val.get("method_weights", {})
+    tot = sum(w.get(k, 1.0) for k in methods)
+    fv = sum(v * w.get(k, 1.0) for k, v in methods.items()) / tot
     ratio = price / fv
     zone = next(z for z in val["zones"] if ratio <= z["max_ratio"])
     out.update({
         "fair_value": fv, "fv_methods": methods, "ratio": ratio, "mos": (fv / price - 1) * 100,
-        "fv_confidence": "high" if len(methods) >= 3 and len(hist) >= 3 else ("medium" if len(methods) >= 2 else "low"),
+        "fv_confidence": ("low" if (max(methods.values()) / min(methods.values()) > 2.5
+                                    or row.get("profit_jumped")
+                                    or {"profit_spike", "data_mismatch"} & set(row.get("flags", [])))
+                          else "high" if "own_history" in methods and len(hist) >= 36 and len(methods) >= 2
+                          else "medium" if "own_history" in methods else "low"),
         "zone": zone["id"],
         "deep_value_below": fv * 0.70, "buy_below": fv * 0.90, "trim_above": fv * rules["exit"]["overvalued_ratio"],
     })

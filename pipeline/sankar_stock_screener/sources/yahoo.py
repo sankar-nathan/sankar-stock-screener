@@ -16,7 +16,7 @@ import pandas as pd
 log = logging.getLogger(__name__)
 
 INFO_FIELDS = [
-    "longName", "shortName", "sector", "industry", "marketCap", "currentPrice",
+    "financialCurrency", "currency", "longName", "shortName", "sector", "industry", "marketCap", "currentPrice",
     "trailingPE", "priceToBook", "bookValue", "trailingEps", "returnOnEquity",
     "returnOnAssets", "debtToEquity", "currentRatio", "operatingMargins", "profitMargins",
     "trailingAnnualDividendYield", "dividendYield", "payoutRatio", "heldPercentInsiders",
@@ -66,6 +66,13 @@ def _statement_to_dict(df: pd.DataFrame | None, rows: list[str]) -> dict:
     return out
 
 
+def _safe(fn):
+    try:
+        return fn()
+    except Exception:  # noqa: BLE001 - optional extra data
+        return None
+
+
 def fetch_fundamentals(symbol: str, retries: int = 3) -> dict:
     """Return {'info': {...}, 'income': {...}, 'balance': {...}, 'cashflow': {...}}."""
     import yfinance as yf
@@ -75,8 +82,8 @@ def fetch_fundamentals(symbol: str, retries: int = 3) -> dict:
         try:
             t = yf.Ticker(yahoo_ticker(symbol))
             raw = t.info or {}
-            info = {k: _clean(raw.get(k)) if k not in ("longName", "shortName", "sector", "industry",
-                                                         "website", "longBusinessSummary")
+            info = {k: _clean(raw.get(k)) if k not in ("longName", "shortName", "sector", "industry", "website",
+                                                         "longBusinessSummary", "financialCurrency", "currency")
                     else raw.get(k) for k in INFO_FIELDS}
             if not info.get("marketCap") and not info.get("currentPrice"):
                 raise ValueError("empty info")
@@ -84,6 +91,8 @@ def fetch_fundamentals(symbol: str, retries: int = 3) -> dict:
                 "info": info,
                 "income": _statement_to_dict(t.income_stmt, INCOME_ROWS),
                 "balance": _statement_to_dict(t.balance_sheet, BALANCE_ROWS),
+                # latest quarter / half-year balance sheet -> fresher book value (like Screener.in)
+                "balance_q": _statement_to_dict(_safe(lambda: t.quarterly_balance_sheet), BALANCE_ROWS),
                 "cashflow": _statement_to_dict(t.cashflow, CASHFLOW_ROWS),
             }
         except Exception as e:  # noqa: BLE001

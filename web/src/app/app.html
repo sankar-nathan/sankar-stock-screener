@@ -18,12 +18,17 @@
              (input)="q.set($any($event.target).value); active.set(0)" (keydown)="key($event)"
              role="combobox" aria-autocomplete="list" [attr.aria-expanded]="results().length > 0" aria-controls="search-list">
     </label>
-    @if (results().length) {
+    @if (results().length || missing().length) {
       <ul class="dd" id="search-list" role="listbox">
         @for (s of results(); track s.symbol; let i = $index) {
           <li role="option" [attr.aria-selected]="i === active()" [class.act]="i === active()" (mousedown)="go(s.symbol)">
             <span><b>{{ s.symbol }}</b> <span class="muted small">{{ s.name }}</span></span>
             <span class="badge tone-{{ V[s.verdict].tone }}">{{ V[s.verdict].label }}</span>
+          </li>
+        }
+        @for (e of missing(); track e.symbol) {
+          <li class="ex" (mousedown)="go(e.symbol)">
+            <span><b>{{ e.symbol }}</b>&nbsp; <span class="muted small">{{ e.name }}</span><br><span class="small warnx">Not analysed: {{ e.reason }}</span></span>
           </li>
         }
       </ul>

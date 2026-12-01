@@ -18,7 +18,7 @@ LIST_FIELDS = [
     "profit_consistency", "insider_pct", "financial", "cyclical",
     "q", "g", "s", "v", "m", "score", "verdict", "passed", "total", "checks", "flags",
     "fair_value", "ratio", "mos", "zone", "fv_confidence", "buy_below", "trim_above",
-    "trend_ok", "exit", "exit_reasons", "beginner_pick", "fund_age_days",
+    "trend_ok", "exit", "exit_reasons", "beginner_pick", "fund_age_days", "currency_converted",
 ]
 
 
@@ -87,7 +87,7 @@ def export(out_dir: Path, df: pd.DataFrame, details: dict, prices: pd.DataFrame,
 
     if index_prices is not None and not index_prices.empty:
         meta["indices"] = []
-        names = {"^NSEI": "Nifty 50", "^BSESN": "Sensex", "^NSEBANK": "Nifty Bank", "^INDIAVIX": "India VIX"}
+        names = {"^NSEI": "Nifty 50", "^BSESN": "Sensex", "^NSEBANK": "Nifty Bank", "^INDIAVIX": "India VIX", "INR=X": "USD / INR"}
         for sym, name in names.items():
             g = index_prices[index_prices["symbol"] == sym].sort_values("date")
             if len(g) < 2:

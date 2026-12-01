@@ -4,6 +4,9 @@
     <div>
       <h1>Find good stocks</h1>
       <p class="muted">Every stock passes 4 gates, one after another. Start with a ready-made screen, then adjust any rule.</p>
+      @if (data.meta(); as m) {
+        <p class="small muted">{{ m.counts.analysed }} of {{ m.counts.listed }} NSE stocks are analysed. The other {{ m.counts.excluded ?? (m.counts.listed - m.counts.analysed) }} are left out on purpose: penny stocks, stocks traded under ₹50 lakh a day, or with no recent trades. Search any of them to see the reason. BSE-only and SME-platform stocks are not covered.</p>
+      }
     </div>
     <div class="acts">
       <button class="btn small" (click)="share()">{{ copied() ? 'Link copied ✓' : 'Copy share link' }}</button>
@@ -138,7 +141,9 @@
     @if (funnel(); as fn) {
     <section class="results">
       <div class="funnel" role="tablist" aria-label="Results after each gate">
-        <div class="fcard base"><span class="small muted">Starting list</span><b class="mono">{{ fn.base.length }}</b></div>
+        <button class="fcard" role="tab" [attr.aria-selected]="view() === 0" [class.on]="view() === 0" (click)="view.set(0); page.set(0)">
+          <span class="small muted">Starting list (all analysed)</span><b class="mono">{{ fn.base.length }}</b>
+        </button>
         @for (st of stages; track st.n) {
           <button class="fcard" role="tab" [attr.aria-selected]="view() === st.n" [class.on]="view() === st.n" (click)="view.set($any(st.n)); page.set(0)">
             <span class="small muted">After gate {{ st.n }} · {{ st.label }}</span>
